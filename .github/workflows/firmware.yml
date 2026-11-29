@@ -6,12 +6,16 @@ name: Firmware bauen
 on:
   push:
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 jobs:
   build:
     name: ${{ matrix.chip }} (Core ${{ matrix.core }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -19,10 +23,13 @@ jobs:
         chip: [s3, c3, esp32]
         include:
           - chip: s3
+            fchip: esp32s3
             fqbn: "esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=4M,PartitionScheme=default"
           - chip: c3
+            fchip: esp32c3
             fqbn: "esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashSize=4M,PartitionScheme=default"
           - chip: esp32
+            fchip: esp32
             fqbn: "esp32:esp32:esp32:FlashSize=4M,PartitionScheme=default"
     steps:
       - uses: actions/checkout@v4
@@ -46,3 +53,21 @@ jobs:
           name: esp-now-crsf-link-${{ matrix.chip }}
           # *_komplett.bin = ab Adresse 0x0 per USB flashen, *_ota.bin = Update per WebUI
           path: out/*.bin
+      # Web-Flasher: Bei einem veroeffentlichten Release die Einzelteile
+      # (Bootloader, Partitionen, boot_app0, App) an das Release haengen.
+      # Der PiperPilot-Web-Flasher holt dort nur freigegebene Versionen ab.
+      # Getrennte Teile statt Komplett-Image: Einstellungen bleiben erhalten.
+      - name: An Release anhaengen (Web-Flasher)
+        if: github.event_name == 'release' && matrix.core == '3.3.12'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHIP: ${{ matrix.fchip }}
+          BUILD: build
+        run: |
+          mkdir -p flasher
+          cp "$BUILD"/*.ino.bootloader.bin "flasher/$CHIP-bootloader.bin"
+          cp "$BUILD"/*.ino.partitions.bin "flasher/$CHIP-partitions.bin"
+          cp "$BUILD"/*.ino.bin            "flasher/$CHIP-app.bin"
+          cp "$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -n1)" "flasher/$CHIP-boot_app0.bin"
+          ls -l flasher
+          gh release upload "${{ github.event.release.tag_name }}" flasher/*.bin --clobber --repo "$GITHUB_REPOSITORY"

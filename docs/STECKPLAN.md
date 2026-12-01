@@ -1,6 +1,6 @@
 # Steckplan: ESP-NOW-CRSF-Link mit zwei ESP32-S3-Zero auf dem Breadboard
 
-Autor: PiperPilot · Firmware v0.1.9
+Autor: PiperPilot · Firmware ab v0.3.1 (bis v0.3.0 lagen RX/TX auf GPIO5/GPIO6)
 
 ## Was du brauchst
 
@@ -10,7 +10,7 @@ Autor: PiperPilot · Firmware v0.1.9
 - 6–8 Steckbrücken
 - 2 USB-C-**Daten**kabel
 
-Du brauchst nur die Leiste mit **5V, GND, 3V3, GP1 … GP6**. Darauf liegen alle benötigten Pins: 5V, GND, GPIO5 und GPIO6.
+Benötigte Pins: **5V**, **GND** und die beiden mit **RX** (GPIO44) und **TX** (GPIO43) beschrifteten Pins, die Standard-UART-Pins des S3 (wie Port A beim Sound Mini S3).
 
 ## Zero auf das Breadboard stecken
 
@@ -23,11 +23,11 @@ Du brauchst nur die Leiste mit **5V, GND, 3V3, GP1 … GP6**. Darauf liegen alle
         Zero 1 (am Empfänger)                    Zero 2 (allein / an Modul)
    ┌──────────────────────┐                 ┌──────────────────────┐
    │  USB   ESP32-S3-Zero │                 │  USB   ESP32-S3-Zero │
-   │ 5V GND 3V3 1 2 3 4 5 6│                │ 5V GND 3V3 1 2 3 4 5 6│
-   └─┬──┬──────────────┬─┬┘                 └────┬──────────────┬─┬┘
-     │  │              │ │                       │              │ │
-     │  │              │ └─ TX ─► RX Empfänger   │ (GND frei)   │ └─ (TX frei)
-     │  │              └─── RX ◄─ TX Empfänger   │              └─── (RX frei)
+   │ 5V GND    RX44 TX43  │                 │ 5V GND    RX44 TX43  │
+   └─┬──┬──────┬────┬─────┘                 └────┬──────┬────┬─────┘
+     │  │      │    │                            │      │    │
+     │  │      │    └─ TX ─► RX Empfänger        │ (GND │    └─ (TX frei)
+     │  │      └────── RX ◄─ TX Empfänger        │ frei)└────── (RX frei)
      │  └── GND ────────────── GND Empfänger
      └───── 5V ─────────────── 5V Empfänger
 ```
@@ -38,10 +38,10 @@ Du brauchst nur die Leiste mit **5V, GND, 3V3, GP1 … GP6**. Darauf liegen alle
 |---|---|---|
 | **5V** | rot | **5V** |
 | **GND** | schwarz | **GND** |
-| **GPIO5** (RX) | gelb | **TX** |
-| **GPIO6** (TX) | weiß | **RX** |
+| **RX** (GPIO44) | gelb | **TX** |
+| **TX** (GPIO43) | weiß | **RX** |
 
-- TX und RX **über Kreuz**: GPIO5 an TX vom Empfänger.
+- TX und RX **über Kreuz**: Pin RX (GPIO44) an TX vom Empfänger.
 - Zero 1 bekommt Strom über **USB**, und der Empfänger bekommt seinen Strom über den 5V-Pin von Zero 1.
 
 ## Zero 2 (Gegenstelle)
@@ -53,8 +53,8 @@ Später ein CRSF-Modul dazu, zum Beispiel einen Multiswitch, an der Stelle, wo s
 | Zero 2 | Modul (CRSF-Eingang) |
 |---|---|
 | **GND** | **GND** |
-| **GPIO5** (RX) | **TX** des Moduls |
-| **GPIO6** (TX) | **RX** des Moduls |
+| **RX** (GPIO44) | **TX** des Moduls |
+| **TX** (GPIO43) | **RX** des Moduls |
 
 Das Modul bekommt seinen eigenen Strom. GND muss trotzdem verbunden sein.
 
@@ -81,7 +81,7 @@ Das Modul bekommt seinen eigenen Strom. GND muss trotzdem verbunden sein.
 
 | Anzeige | Bedeutung / Abhilfe |
 |---|---|
-| Zero 1 grün **schnell** | Funk ok, aber vom Empfänger kommt nichts: GPIO5 an **TX** prüfen, GND prüfen, Empfänger-LED muss dauerhaft leuchten |
+| Zero 1 grün **schnell** | Funk ok, aber vom Empfänger kommt nichts: Pin RX (GPIO44) an **TX** prüfen, GND prüfen, Empfänger-LED muss dauerhaft leuchten |
 | beide **rot** | keine Funk-Verbindung: Kennung und Kanal auf beiden Seiten gleich? |
 | Farben vertauscht | WebUI → „LED-Reihenfolge“ umstellen |
-| LED leuchtet **dauerhaft** | Firmware hängt: RESET drücken, Version prüfen (v0.1.9) |
+| LED leuchtet **dauerhaft** | Firmware hängt: RESET drücken, Version prüfen |

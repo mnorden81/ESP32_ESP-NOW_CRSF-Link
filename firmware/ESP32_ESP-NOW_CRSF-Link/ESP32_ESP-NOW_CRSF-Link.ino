@@ -72,6 +72,8 @@
  *          Empfaenger Nr 1, am Modul Nr 2). Kennung/Kanal im Lua nur
  *          Anzeige. Firmware-Update per WLAN (OTA), Export/Import der
  *          Einstellungen als Datei in der WebUI.
+ *   0.3.1  S3: CRSF-Kabel an den Standard-UART-Pins RX 44 / TX 43 (wie
+ *          Port A des Sound Mini S3), vorher GPIO5/GPIO6.
  */
 
 #include <WiFi.h>
@@ -88,16 +90,17 @@
 #include "link_crsf.h"
 #include "lua_menu.h"
 
-#define FW_VERSION "0.3.0"
+#define FW_VERSION "0.3.1"
 // Parameter-Version im DEVICE_INFO: aendert sich mit jeder Firmware
-static const uint8_t FW_PARAM_VERSION = 30;
+static const uint8_t FW_PARAM_VERSION = 31;
 
 // ── Pins je Chip ──────────────────────────────────────────────────────
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
-  // ESP32-S3-Zero: wie Port B von Router/Sound Mini, LED = WS2812 an GPIO21
+  // ESP32-S3-Zero: Standard-UART-Pins RX 44 / TX 43 (Beschriftung RX/TX,
+  // wie Port A des Sound Mini S3, ab v0.3.1), LED = WS2812 an GPIO21
   #define BOARD_NAME   "ESP32-S3"
-  #define PIN_CRSF_RX  5
-  #define PIN_CRSF_TX  6
+  #define PIN_CRSF_RX  44
+  #define PIN_CRSF_TX  43
   #define PIN_LED      21
   #define LED_WS2812   1
   #define LED_RGB_DEFAULT false   // die getesteten S3-Zero sind GRB; manche Zero sind RGB -> WebUI

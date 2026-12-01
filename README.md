@@ -44,12 +44,13 @@ Im Ping meldet sich der Link ab v0.2.0 als „Brücke“, die Module zeigen ihn 
 
 | Board | CRSF RX | CRSF TX | LED | BOOT |
 |---|---|---|---|---|
-| ESP32-S3-Zero | GPIO5 | GPIO6 | GPIO21 (RGB) | GPIO0 |
+| ESP32-S3-Zero | GPIO44 (Pin „RX“) | GPIO43 (Pin „TX“) | GPIO21 (RGB) | GPIO0 |
 | ESP32-C3 | GPIO20 | GPIO21 | GPIO8 (unbestätigt) | GPIO9 |
 | ESP32 (klassisch) | GPIO16 | GPIO17 | GPIO2 | GPIO0 |
 
 - **Link am Empfänger:** RX an TX des Empfängers, TX an RX des Empfängers, GND, 5 V.
 - **Link am Modul:** RX an TX des Moduls (CRSF-Eingang), TX an RX des Moduls, GND, 5 V.
+- S3 ab v0.3.1 an den Standard-UART-Pins RX 44 / TX 43 wie Port A des Sound Mini S3 (bis v0.3.0 GPIO5/GPIO6: bei älterem Aufbau umstecken).
 - RX und TX immer **über Kreuz**. Aufbau auf dem Breadboard: [docs/STECKPLAN.md](docs/STECKPLAN.md).
 
 ## Flashen

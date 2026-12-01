@@ -2,6 +2,10 @@
 
 Bis v0.1.9 „Funk-Brücke“, Prüfstand im Repo RC-CRSF-Router-ESP32-S3 (`pruefstand/Funk_Bruecke/`). Neueste Version oben.
 
+## v0.3.1
+- ESP32-S3: CRSF-Kabel jetzt an den Standard-UART-Pins **RX 44 / TX 43** (auf dem S3-Zero mit „RX“/„TX“ beschriftet), wie Port A des Sound Mini S3. Vorher GPIO5/GPIO6: bestehenden Aufbau umstecken.
+- C3 und klassischer ESP32 unverändert.
+
 ## v0.3.0
 - Eigenes Lua-Menü am Sender: der Link erscheint als eigenes Gerät („CRSF-Link-XXXX“ bzw. „Link-<Name>“) mit den Ordnern Funk (Rolle, Kennung, Kanal, Leistung, Kanäle alle, Verbindung), Gegenstellen (bis 4, Name, Verlust, RSSI), WLAN (jetzt an, dauerhaft an) und Global (LED Farbfolge, Lua-Nr).
 - Kennung und Funkkanal sind im Lua nur Anzeige (ändern nur in der WebUI), damit sich ein Link hinter der Funkstrecke nicht selbst aussperrt. Leistung und „Kanäle alle“ wirken sofort.

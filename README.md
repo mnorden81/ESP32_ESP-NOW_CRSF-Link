@@ -8,6 +8,12 @@ Autor: PiperPilot · Version 0.3.0 · bis v0.1.9 hieß das Projekt „Funk-Brüc
 ELRS-Empfänger --Kabel--> Link 1  ~~ ESP-NOW ~~>  Link 2 --Kabel--> Modul
 ```
 
+## Testaufbau
+
+![Testaufbau: ELRS-Empfänger mit CRSF-Link, dazu vier Module drahtlos per ESP-NOW, alle im ELRS-Lua des Senders sichtbar](docs/testaufbau-funk.jpg)
+
+Am ELRS-Empfänger hängt ein CRSF-Link per Kabel. Zwei Multiswitch, ein Sound Mini und ein Multiswitch-Sound S3 empfangen per ESP-NOW-Funk, ohne eigenes Kabel zum Empfänger. Im ELRS-Lua des Senders erscheinen alle fünf Geräte: CRSF-Link-5604, MS-Sound S3@1, MultiSwitch 2@3, MultiSwitch@5 und Sound-Mini@0. Getestet am 01.12.2026 mit Link v0.3.1.
+
 ## Projektvideo
 
 [![Projektvideo: CRSF-Ökosystem für RC-Modelle (zum Abspielen anklicken)](https://github.com/mnorden81/RC-CRSF-Router-ESP32-S3/raw/main/docs/video/projektvideo-vorschau.jpg)](https://github.com/mnorden81/RC-CRSF-Router-ESP32-S3/blob/main/docs/video/CRSF-Oekosystem_Projektvorstellung.mp4)

@@ -53,14 +53,17 @@ jobs:
           name: esp-now-crsf-link-${{ matrix.chip }}
           # *_komplett.bin = ab Adresse 0x0 per USB flashen, *_ota.bin = Update per WebUI
           path: out/*.bin
-      # Web-Flasher: Bei einem veroeffentlichten Release die Einzelteile
-      # (Bootloader, Partitionen, boot_app0, App) an das Release haengen.
-      # Der PiperPilot-Web-Flasher holt dort nur freigegebene Versionen ab.
-      # Getrennte Teile statt Komplett-Image: Einstellungen bleiben erhalten.
+      # Web-Flasher: Die Einzelteile (Bootloader, Partitionen, boot_app0, App)
+      # an ein Release haengen. Bei einem Push auf main legt
+      # .github/flasher-release.sh das Release automatisch an, sobald die
+      # Version in CHANGELOG.md neu ist. Der PiperPilot-Web-Flasher bietet
+      # das neueste Release an. Getrennte Teile statt Komplett-Image:
+      # Einstellungen bleiben erhalten.
       - name: An Release anhaengen (Web-Flasher)
-        if: github.event_name == 'release' && matrix.core == '3.3.12'
+        if: (github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && matrix.core == '3.3.12'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
           CHIP: ${{ matrix.fchip }}
           BUILD: build
         run: |
@@ -70,4 +73,4 @@ jobs:
           cp "$BUILD"/*.ino.bin            "flasher/$CHIP-app.bin"
           cp "$(find ~/.arduino15/packages/esp32/hardware/esp32 -name boot_app0.bin | head -n1)" "flasher/$CHIP-boot_app0.bin"
           ls -l flasher
-          gh release upload "${{ github.event.release.tag_name }}" flasher/*.bin --clobber --repo "$GITHUB_REPOSITORY"
+          sh .github/flasher-release.sh flasher/*.bin

@@ -5,6 +5,7 @@ Bis v0.1.9 „Funk-Brücke“, Prüfstand im Repo RC-CRSF-Router-ESP32-S3 (`prue
 ## v0.3.1
 - ESP32-S3: CRSF-Kabel jetzt an den Standard-UART-Pins **RX 44 / TX 43** (auf dem S3-Zero mit „RX“/„TX“ beschriftet), wie Port A des Sound Mini S3. Vorher GPIO5/GPIO6: bestehenden Aufbau umstecken.
 - C3 und klassischer ESP32 unverändert.
+- **Hardware vollständig getestet 01.12.2026** (S3 am ELRS-Empfänger, Gegenstelle MS-Sound S3 mit eingebautem Funk): Link und MS-Sound im Lua sichtbar, Sound und Schalten per Widget laufen flott. Das MS-Sound-Lua lädt über Funk langsamer als per Kabel, aber vollständig.
 
 ## v0.3.0
 - Eigenes Lua-Menü am Sender: der Link erscheint als eigenes Gerät („CRSF-Link-XXXX“ bzw. „Link-<Name>“) mit den Ordnern Funk (Rolle, Kennung, Kanal, Leistung, Kanäle alle, Verbindung), Gegenstellen (bis 4, Name, Verlust, RSSI), WLAN (jetzt an, dauerhaft an) und Global (LED Farbfolge, Lua-Nr).

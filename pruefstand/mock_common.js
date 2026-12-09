@@ -296,3 +296,61 @@ PST.soundCore = function (o) {
   };
   return S;
 };
+// Werkseinstellung (RC_Common 1.7.0, factory_reset.h): /api/factory,
+// /api/factory/reset, /api/factory/undo und der Lua-Ordner "Werkseinstellung".
+// o: { save(): Kopie des Zustands, load(kopie), reset(): Werkseinstellung
+//      (Hardware bleibt), sounds: true = Haken "Sounds loeschen",
+//      wipeSounds(), ap: WLAN-Name nach dem Reset }
+PST.factory = function (o) {
+  var undo = null, confirmAt = 0, luaSnd = 0;
+  function now() { return Date.now(); }
+  function doReset(snd) {
+    undo = o.save(); o.reset();
+    if (snd && o.sounds && o.wipeSounds) o.wipeSounds();
+    PST.note('Werkseinstellung: Rückhol-Kopie angelegt, Einstellungen gelöscht' + (snd && o.sounds ? ', Sounds gelöscht' : '') + '. Modul startet neu.');
+    setTimeout(PST.reboot, 300);
+  }
+  function doUndo() {
+    if (!undo) return false;
+    o.load(undo); undo = null;
+    PST.note('Rückhol-Kopie zurückgespielt. Modul startet neu.');
+    setTimeout(PST.reboot, 300);
+    return true;
+  }
+  return {
+    handle: function (m, path, q) {
+      if (path === '/api/factory' && m === 'GET') return PST.json({ ok: true, undo: !!undo, sounds: !!o.sounds, pending: false, ap: o.ap || '' });
+      if (path === '/api/factory/reset') { doReset(q.sounds === '1'); return PST.json({ ok: true }); }
+      if (path === '/api/factory/undo') return PST.json(doUndo() ? { ok: true } : { ok: false, error: 'no_undo' });
+      return null;
+    },
+    lua: {
+      get: {
+        luaFactoryGetSounds: function () { return luaSnd; },
+        luaFactoryGetReset: function () { return confirmAt && now() - confirmAt < 10000 ? 1 : 0; },
+        luaFactoryGetUndo: function () { return 0; }
+      },
+      set: {
+        luaFactorySetSounds: function (a, v) { luaSnd = v ? 1 : 0; },
+        luaFactorySetReset: function (a, v) {
+          if (v === 1) { confirmAt = now(); return; }
+          if (v === 2 && confirmAt && now() - confirmAt < 10000) { confirmAt = 0; doReset(luaSnd === 1); return; }
+          confirmAt = 0;
+          if (v === 2) PST.note('„JA, jetzt“ zählt nur innerhalb von 10 s nach „Sicher?“.');
+        },
+        luaFactorySetUndo: function (a, v) { if (v) doUndo(); }
+      },
+      views: {
+        luaFactoryViewSounds: function (it, v) { if (!o.sounds) v.hidden = true; },
+        luaFactoryViewUndo: function (it, v) { if (!undo) v.hidden = true; }
+      }
+    }
+  };
+};
+// Hilfen fuer die Werkseinstellung: tiefe Kopie und Inhalt ersetzen (gleiche Referenz)
+PST.copy = function (x) { return JSON.parse(JSON.stringify(x)); };
+PST.assign = function (dst, src) {
+  Object.keys(dst).forEach(function (k) { delete dst[k]; });
+  Object.keys(src).forEach(function (k) { dst[k] = PST.copy(src[k]); });
+  return dst;
+};

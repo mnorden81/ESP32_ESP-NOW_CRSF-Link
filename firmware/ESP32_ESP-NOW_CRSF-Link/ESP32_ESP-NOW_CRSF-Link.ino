@@ -28,8 +28,8 @@
  * Bedienung:
  *   - WLAN "CRSF-Link-XXXX" bzw. "Link-<Name>" (Passwort 123456789),
  *     http://192.168.1.1
- *   - BOOT-Taste 2 s halten = WLAN an/aus (WLAN laeuft auf demselben
- *     Kanal wie ESP-NOW)
+ *   - BOOT-Taste 2-5 s halten und loslassen = WLAN an/aus (WLAN laeuft auf
+ *     demselben Kanal wie ESP-NOW), 10-15 s = Werkseinstellung (v0.4.0)
  *   - LED: gruen blinkt langsam = Funk-Verbindung da, gruen schnell = Funk
  *     da, aber keine Kanaele, rot = keine Funk-Verbindung, blau kurz =
  *     WLAN an (alle 2 s)
@@ -74,11 +74,15 @@
  *          Einstellungen als Datei in der WebUI.
  *   0.3.1  S3: CRSF-Kabel an den Standard-UART-Pins RX 44 / TX 43 (wie
  *          Port A des Sound Mini S3), vorher GPIO5/GPIO6.
+ *   0.4.0  Werkseinstellung mit Rueckhol-Kopie (WebUI, Lua-Ordner
+ *          "Werkseinstellung", BOOT 10-15 s), factory_reset.* als Auszug
+ *          aus RC_Common 1.7.0.
  */
 
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Preferences.h>
+#include "factory_reset.h"   // v0.4.0: Werkseinstellung (Auszug aus RC_Common 1.7.0)
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <driver/gpio.h>
@@ -90,9 +94,9 @@
 #include "link_crsf.h"
 #include "lua_menu.h"
 
-#define FW_VERSION "0.3.1"
+#define FW_VERSION "0.4.0"
 // Parameter-Version im DEVICE_INFO: aendert sich mit jeder Firmware
-static const uint8_t FW_PARAM_VERSION = 31;
+static const uint8_t FW_PARAM_VERSION = 40;
 
 // ── Pins je Chip ──────────────────────────────────────────────────────
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -126,7 +130,6 @@ static const uint8_t FW_PARAM_VERSION = 31;
   #define PIN_BOOT     0
 #endif
 
-#define BOOT_HOLD_MS   2000
 #define LINK_TIMEOUT_MS 200      // so lange ohne Funk-Paket = Aussetzer
 #define PING_PERIOD_MS 200
 #define MAX_PEERS      8
@@ -318,7 +321,8 @@ static bool wifiApOn = false;
 static char apName[32];
 static int8_t wifiRequest = -1;          // aus dem Lua: WLAN an/aus, ausgefuehrt in loop()
 static CRSF crsf;
-static constexpr uint8_t LUA_COUNT = 19;
+static constexpr uint8_t FACTORY_FI = 20;   // v0.4.0: Ordner "Werkseinstellung" (20-23)
+static constexpr uint8_t LUA_COUNT = 23;
 static LuaItem luaItems[LUA_COUNT + 1];
 static LuaMenu luaMenu(luaItems, LUA_COUNT + 1);
 static bool luaReplyRadio = false;       // Antwort ueber Funk statt Kabel
@@ -444,6 +448,9 @@ static void buildLuaMenu() {
     m.info(18, 17, "LED Farbfolge", "keine RGB-LED")->view = luaHideAlways;
 #endif
     m.info(19, 17, "Lua-Nr (WebUI)", "")->view = luaViewNr;
+    // v0.4.0: Werkseinstellung, gleich wie in den Modulen
+    factoryLuaAdd(m, FACTORY_FI);
+    static_assert(FACTORY_FI + 3 == LUA_COUNT, "Lua-Feldnummern nicht lueckenlos");
 }
 
 // Erweitertes Frame (Typ >= 0x28: [Sync][Len][Typ][Ziel][Absender]...).
@@ -670,6 +677,9 @@ static void radioBegin() {
 
 // ── WebUI ─────────────────────────────────────────────────────────────
 static WebServer web(80);
+static char factoryAp[24];
+static const char* const FACTORY_NS[] = {"funkbr"};
+static const RcFactoryConfig FACTORY_CFG = {FACTORY_NS, 1, nullptr, 0, factoryAp, false, nullptr};
 
 static const char PAGE[] PROGMEM = R"HTML(<!doctype html><html lang="de"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -696,12 +706,18 @@ button{margin-top:12px;font-size:16px;padding:8px 14px;border:0;border-radius:6p
 <label>CRSF-Baudrate<select name="baud"><option>115200</option><option>400000</option><option>416666</option><option>420000</option><option>921600</option></select></label>
 <label>Kan&auml;le h&ouml;chstens alle ... ms funken (0 = jedes Frame)<input name="rcint" type="number" min="0" max="50"></label>
 <label>LED-Reihenfolge<select name="ledrgb"><option value="1">RGB (S3-Zero)</option><option value="0">GRB</option></select></label>
-<label>WLAN beim Start<select name="wifi"><option value="1">an</option><option value="0">aus (BOOT 2 s = an)</option></select></label>
+<label>WLAN beim Start<select name="wifi"><option value="1">an</option><option value="0">aus (BOOT 2-5 s halten = an)</option></select></label>
 <label>Nr im Lua-Men&uuml; des Senders (jeder Link eine eigene)<select name="luanr"><option value="0">automatisch (am Empf&auml;nger 1, am Modul 2)</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></label>
 <button>Speichern</button></form></div>
 <div class="card"><b>Einstellungen sichern</b> <small>(Datei auf dem Handy/PC)</small><br>
 <button type="button" id="exp">Exportieren</button> <button type="button" id="impb">Importieren</button><input type="file" id="imp" accept=".json,application/json" style="display:none">
 <div><small id="impst"></small></div></div>
+<div class="card"><b>Werkseinstellung</b> <small>(Name, Kennung, Kanal, Leistung, Baudrate, Kan&auml;le, LED, WLAN, Lua-Nr)</small>
+<div id="rc-factory"><button type="button" data-f="open" style="background:#c62828">Zur&uuml;cksetzen &hellip;</button>
+<div data-f="dlg" style="display:none;margin-top:8px"><b>Alles auf Werkseinstellung zur&uuml;cksetzen?</b><br><small>Vorher legt der Link eine R&uuml;ckhol-Kopie der Einstellungen an. Danach startet er neu, die Funkstrecke ist kurz weg. Die Gegenstelle muss wieder dieselbe Kennung und denselben Kanal haben.</small><br>
+<button type="button" data-f="yes" style="background:#c62828">Ja, zur&uuml;cksetzen</button> <button type="button" data-f="no" style="background:#777">Abbrechen</button></div>
+<button type="button" data-f="undo" style="background:#777" disabled>Letzten Reset r&uuml;ckg&auml;ngig</button>
+<div><small data-f="st"></small></div></div></div>
 <div class="card"><b>Firmware-Update</b> <small>(Datei <code>..._ota.bin</code> aus GitHub Actions; Einstellungen bleiben erhalten)</small>
 <label>Firmware-Datei<input type="file" id="ota" accept=".bin"></label>
 <button type="button" id="otab">Update starten</button> <small id="otast"></small>
@@ -738,6 +754,13 @@ x.onload=()=>{let d=null;try{d=JSON.parse(x.responseText)}catch(e){}
 const m={update_begin:'Update konnte nicht starten',bad_file:'keine Firmware-Datei (die _ota.bin nehmen, nicht _komplett.bin)',flash_write:'Schreiben fehlgeschlagen',aborted:'Upload abgebrochen',update_end:'Datei unvollst\u00e4ndig oder f\u00fcr einen anderen Chip'};
 st(d&&d.ok?'Update erfolgreich, Link startet neu ...':'Fehler: '+(d?(m[d.error]||d.error):'keine Antwort'));};
 x.onerror=()=>st('Verbindung unterbrochen. Update war vielleicht trotzdem erfolgreich, neu verbinden und Version pr\u00fcfen.');x.send(fd);};
+(function(){const c=$('rc-factory'),q=n=>c.querySelector('[data-f='+n+']'),st=t=>q('st').textContent=t;let ap='';
+async function fl(){try{const d=await (await fetch('/api/factory')).json();ap=d.ap||'';q('undo').disabled=!d.undo;}catch(e){}}
+q('open').onclick=()=>{q('dlg').style.display='block';};q('no').onclick=()=>{q('dlg').style.display='none';};
+q('yes').onclick=async()=>{q('dlg').style.display='none';try{const d=await (await fetch('/api/factory/reset',{method:'POST'})).json();
+st(d.ok?'Zurückgesetzt. Der Link startet neu. WLAN danach "'+ap+'", Passwort 123456789, Adresse 192.168.1.1.':'Fehler: '+(d.error||'?'));}catch(e){st('Keine Antwort.');}};
+q('undo').onclick=async()=>{try{const d=await (await fetch('/api/factory/undo',{method:'POST'})).json();
+st(d.ok?'Rückhol-Kopie wird zurückgespielt, der Link startet neu.':'Keine Rückhol-Kopie vorhanden.');}catch(e){st('Keine Antwort.');}};fl();})();
 loadCfg();load();setInterval(load,1000);
 </script></body></html>)HTML";
 
@@ -883,9 +906,19 @@ static void ledColor(uint8_t r, uint8_t g, uint8_t b) {
 #endif
 }
 
+static FactoryButton bootBtn;   // v0.4.0, siehe loop()
+
 static void updateLed() {
     static uint8_t last = 0xFF;
     uint32_t now = millis();
+    uint8_t fr, fg, fb;   // v0.4.0: BOOT gehalten -> blau / rot blinkend / rot
+    if (factoryButtonLook(bootBtn.phase(now), now, true, fr, fg, fb)) {
+        static uint32_t lastF = 0xFFFFFFFF;
+        uint32_t c = (uint32_t)fr << 16 | (uint32_t)fg << 8 | fb;
+        if (c != lastF || last != 0xFE) { ledColor(fr, fg, fb); lastF = c; }
+        last = 0xFE;   // danach normale Anzeige neu schreiben
+        return;
+    }
     bool link = false;
     for (auto& p : peers) if (p.used && p.lastAnyMs && now - p.lastAnyMs <= LINK_TIMEOUT_MS) link = true;
     bool rc = (lastRcRadioMs && now - lastRcRadioMs <= LINK_TIMEOUT_MS) ||
@@ -972,6 +1005,10 @@ void setup() {
     web.on("/api/config", HTTP_GET, handleConfigGet);
     web.on("/api/config", HTTP_POST, handleConfigPost);
     web.on("/api/otaupdate", HTTP_POST, otaDone, otaData);
+    // v0.4.0: Werkseinstellung (NVS "funkbr"), WLAN-Name danach ohne eigenen Namen
+    snprintf(factoryAp, sizeof(factoryAp), "CRSF-Link-%02X%02X", myMac[4], myMac[5]);
+    rcFactoryBegin(FACTORY_CFG);
+    rcFactoryRegister(web);
     crsf.setOut(luaOut);
     buildLuaMenu();
     if (cfg.wifiOn) wifiApSet(true);
@@ -988,15 +1025,16 @@ void loop() {
     while (xQueueReceive(rxQueue, &it, 0) == pdTRUE) handleRadio(it);
 
     uint32_t now = millis();
-    static uint32_t lastPing = 0, lastSec = 0, bootDown = 0;
+    static uint32_t lastPing = 0, lastSec = 0;
     if (now - lastPing >= PING_PERIOD_MS) { lastPing = now; sendPing(); }
     if (now - lastSec >= 1000) { lastSec += 1000; everySecond(); }
 
-    // BOOT 2 s halten = WLAN an/aus
-    if (digitalRead(PIN_BOOT) == LOW) {
-        if (!bootDown) bootDown = now;
-        else if (bootDown != 1 && now - bootDown >= BOOT_HOLD_MS) { wifiApSet(!wifiApOn); bootDown = 1; }
-    } else bootDown = 0;
+    // BOOT halten und loslassen (v0.4.0, RC_Common FactoryButton):
+    // 2-5 s = WLAN an/aus, 10-15 s = Werkseinstellung, > 15 s = Abbruch
+    uint8_t ev = bootBtn.update(digitalRead(PIN_BOOT) == LOW, now);
+    if (ev == FBTN_EV_WIFI) wifiApSet(!wifiApOn);
+    else if (ev == FBTN_EV_RESET) { Serial.println("BOOT-Taste: Werkseinstellung"); rcFactoryRequest(RC_FACTORY_RESET); }
+    rcFactoryLoop();   // Werkseinstellung/Rueckholen, startet danach neu
 
     luaPoll();
     if (wifiRequest >= 0) { wifiApSet(wifiRequest == 1); wifiRequest = -1; }

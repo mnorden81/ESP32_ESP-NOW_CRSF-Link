@@ -20,7 +20,13 @@ PST.register('mock_link', function (variant, ctx) {
       gapSec: 38, maxGap: 61, rtt: 2600, rttMax: 5200, rssi: -48 }];
     return s;
   }
+  // v0.4.0: Werkseinstellung mit Rueckhol-Kopie (NVS "funkbr")
+  var C0 = PST.copy(C);
+  var factory = PST.factory({ ap: 'CRSF-Link-2001', sounds: false,
+    save: function () { return PST.copy(C); }, load: function (x) { PST.assign(C, x); },
+    reset: function () { PST.assign(C, C0); } });
   function handle(m, path, q, b) {
+    var fr = factory.handle(m, path, q); if (fr) return fr;
     if (path === '/api/stats') return PST.json(stats());
     if (path === '/api/config' && m === 'POST') {
       // Formular (URLSearchParams) wie handleConfigPost(), danach Neustart
@@ -60,13 +66,14 @@ PST.register('mock_link', function (variant, ctx) {
       luaHideAlways: function (it, v) { v.hidden = true; }
     }
   };
+  lua = PST.mergeLua({ get: {}, set: {}, views: {} }, lua, factory.lua);
   return {
     handle: handle, get: lua.get, set: lua.set, views: lua.views,
     deviceName: function () { return C.name ? 'Link-' + C.name : 'CRSF-Link-2001'; },
     reboot: function () { boot = JSON.parse(JSON.stringify(C)); },
     hw: function () {
       return [['Board', K.BOARD_NAME], ['CRSF-Kabel', 'RX ' + K.PIN_CRSF_RX + ' / TX ' + K.PIN_CRSF_TX],
-        ['Status-LED', 'GPIO ' + K.PIN_LED + (K.LED_WS2812 ? ' (WS2812)' : '')], ['BOOT-Taste', 'GPIO ' + K.PIN_BOOT + ' (2 s = WLAN an)'],
+        ['Status-LED', 'GPIO ' + K.PIN_LED + (K.LED_WS2812 ? ' (WS2812)' : '')], ['BOOT-Taste', 'GPIO ' + K.PIN_BOOT + ' (2-5 s = WLAN, 10-15 s = Werkseinstellung)'],
         ['WLAN', 'CRSF-Link-XXXX bzw. Link-<Name>, 192.168.1.1']];
     }
   };

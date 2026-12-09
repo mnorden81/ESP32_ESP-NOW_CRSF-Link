@@ -2,6 +2,12 @@
 
 Bis v0.1.9 „Funk-Brücke“, Prüfstand im Repo RC-CRSF-Router-ESP32-S3 (`pruefstand/Funk_Bruecke/`). Neueste Version oben.
 
+## v0.4.0
+- **Neu: Werkseinstellung mit Rückhol-Kopie** (gleich wie in den Modulen, `factory_reset.*` als Auszug aus RC_Common 1.7.0 im Sketch-Ordner). Löscht den NVS-Bereich `funkbr` und startet neu. Vorher legt der Link eine Rückhol-Kopie an, „Letzten Reset rückgängig“ / Lua „Reset rueckgaengig“ spielt sie zurück.
+- Auslöser: WebUI-Karte „Werkseinstellung“; Lua-Ordner „Werkseinstellung“ (Felder 20–23, „Sicher?“ und innerhalb von 10 s „JA, jetzt“); BOOT-Taste 10–15 s halten und loslassen (LED blinkt rot, ab 10 s Dauer-Rot, über 15 s = Abbruch).
+- BOOT-Taste: WLAN jetzt mit 2–5 s halten und **loslassen** (vorher nach 2 s ohne Loslassen).
+- Noch nicht auf Hardware getestet.
+
 ## v0.3.1
 - ESP32-S3: CRSF-Kabel jetzt an den Standard-UART-Pins **RX 44 / TX 43** (auf dem S3-Zero mit „RX“/„TX“ beschriftet), wie Port A des Sound Mini S3. Vorher GPIO5/GPIO6: bestehenden Aufbau umstecken.
 - C3 und klassischer ESP32 unverändert.

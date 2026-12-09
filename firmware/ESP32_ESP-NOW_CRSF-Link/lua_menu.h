@@ -15,6 +15,9 @@
 #define RC_LUA_MENU_H
 
 #include "link_crsf.h"   // Link: schlanker Ersatz fuer CRSF_ESP32 (nur Antworten)
+#ifdef ARDUINO
+#include <Arduino.h>     // v0.4.0: millis() fuer factory_reset.cpp (im Original ueber CRSF_ESP32)
+#endif
 
 // Typen (Konstanten statt enum, siehe Hinweis in uart_roles.h)
 static constexpr uint8_t LUA_FOLDER = 0;

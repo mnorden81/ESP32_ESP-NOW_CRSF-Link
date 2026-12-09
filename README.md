@@ -72,7 +72,8 @@ Ein Update von der Funk-Brücke v0.1.x behält alle Einstellungen.
 ## Bedienung
 
 - WLAN „CRSF-Link-XXXX“ (mit Namen „Link-<Name>“), Passwort `123456789`, Seite **http://192.168.1.1**. Das WLAN läuft auf dem Funkkanal.
-- **BOOT 2 s halten** = WLAN an/aus.
+- **BOOT 2–5 s halten und loslassen** = WLAN an/aus.
+- **BOOT 10–15 s halten und loslassen** = Werkseinstellung (ab v0.4.0, LED blinkt rot, ab 10 s Dauer-Rot; länger als 15 s = abgebrochen).
 
 | LED | Bedeutung |
 |---|---|
@@ -80,8 +81,11 @@ Ein Update von der Funk-Brücke v0.1.x behält alle Einstellungen.
 | grün blinkt schnell | Funk-Verbindung da, aber keine Kanäle |
 | rot blinkt | keine Funk-Verbindung |
 | kurz blau alle 2 s | WLAN ist an |
+| BOOT gehalten: blau / rot blinkend / rot | jetzt loslassen = WLAN / weiter halten / jetzt loslassen = Werkseinstellung |
 
 Sind Rot und Grün vertauscht, in der WebUI „LED-Reihenfolge“ umstellen (Standard GRB).
+
+**Werkseinstellung (ab v0.4.0):** WebUI-Karte „Werkseinstellung“, Lua-Ordner „Werkseinstellung“ oder BOOT 10–15 s. Setzt Name, Kennung, Kanal, Leistung, Baudrate, Kanal-Intervall, LED, WLAN und Lua-Nr zurück und startet neu. Danach heißt das WLAN wieder „CRSF-Link-XXXX“ und die Gegenstelle braucht wieder dieselbe Kennung und denselben Kanal (Standard 1/1). Vorher legt der Link eine Rückhol-Kopie an, „Letzten Reset rückgängig“ bzw. Lua „Reset rueckgaengig“ holt die alten Einstellungen zurück.
 
 **Einstellungen sichern:** WebUI → „Exportieren“ speichert eine Datei, „Importieren“ trägt die Werte ins Formular ein (Name prüfen, dann Speichern). Praktisch, um einen zweiten Link gleich einzustellen.
 
@@ -95,6 +99,7 @@ Jeder Link erscheint im ELRS-Lua als eigenes Gerät:
 | Gegenstellen | bis 4 Zeilen: Name, Verlust, RSSI |
 | WLAN | WLAN jetzt an/aus, dauerhaft an |
 | Global | LED Farbfolge, Lua-Nr |
+| Werkseinstellung (ab v0.4.0) | Zuruecksetzen (erst „Sicher?“, dann innerhalb von 10 s „JA, jetzt“), Reset rueckgaengig |
 
 Kennung und Funkkanal lassen sich nur in der WebUI ändern: ein Link hinter der Funkstrecke wäre nach einer Änderung sofort nicht mehr erreichbar. Die CRSF-Adresse ist 0xB0 + Lua-Nr − 1. „Automatisch“ gibt am Empfänger Nr 1 und am Modul Nr 2. Hängen mehrere Links an Modulen, in der WebUI feste Nummern vergeben.
 

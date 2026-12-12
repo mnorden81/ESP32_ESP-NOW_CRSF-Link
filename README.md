@@ -2,7 +2,7 @@
 
 CRSF per Funk statt Kabel: zwei kleine ESP32 ersetzen die CRSF-Leitung zwischen ELRS-Empfänger und einem Modul (Multiswitch, Soundmodul, CRSF-Router …). Übertragen wird mit **ESP-NOW** direkt zwischen den ESP32, ohne WLAN-Router.
 
-Autor: PiperPilot · Version 0.3.0 · bis v0.1.9 hieß das Projekt „Funk-Brücke“ (Prüfstand im Repo RC-CRSF-Router-ESP32-S3). v0.1.9 ist am 19.11.2026 auf Hardware getestet: 0,2 % Verlust, Lua-Menü und Failsafe OK.
+Autor: PiperPilot · Version 0.4.0 · bis v0.1.9 hieß das Projekt „Funk-Brücke“ (Prüfstand im Repo RC-CRSF-Router-ESP32-S3). v0.1.9 ist am 19.11.2026 auf Hardware getestet: 0,2 % Verlust, Lua-Menü und Failsafe OK. v0.3.1 am 01.12.2026 mit vier Modulen voll getestet (siehe Testaufbau). Fertige Firmware: [PiperPilot Web-Flasher](https://mnorden81.github.io/PiperPilot-Web-Flasher/), Modul „CRSF-Link (ESP-NOW)“.
 
 ```
 ELRS-Empfänger --Kabel--> Link 1  ~~ ESP-NOW ~~>  Link 2 --Kabel--> Modul
@@ -38,10 +38,13 @@ Seit **RC_Common 1.5.0** steckt dieselbe Funk-Technik direkt in den Modulen (`fu
 |---|---|---|
 | RC-Multiswitch C3/S3, Multiswitch Basis/TXRX | v5.01 | RC-System „CRSF + Funk senden (Zentrale)“ oder „CRSF aus Funk (Teilnehmer)“ |
 | RC-CRSF-Router-ESP32-S3 | v0.4.0 | Eingang „Kabel + Funk (Zentrale)“ oder „Funk (Teilnehmer)“ |
+| ESP32-Sound-Mini-S3 (S3 und C3) | v0.14 | Betrieb „Kabel + Funk (Zentrale)“ oder „Funk (Teilnehmer)“ |
+| ESP32-Sound-Basis_Ziege-One | v7.25 | RC-System „CRSF + Funk senden (Zentrale)“ oder „CRSF aus Funk (Teilnehmer)“ |
+| RC-Multiswitch-Sound-ESP32-S3 (auch RC-Sound-SD) | v1.10 | RC-System „CRSF + Funk senden (Zentrale)“ oder „CRSF aus Funk (Teilnehmer)“ |
 
 Ein Link passt an jede Seite. Beispiele:
 - Link am Empfänger, Multiswitch als Teilnehmer: kein Kabel zum Multiswitch.
-- Multiswitch oder Router als Zentrale am Empfänger, Link an einem Modul ohne Funk-Firmware (z. B. Soundmodul).
+- Ein Modul als Zentrale am Empfänger, Link an einem Gerät ohne Funk-Firmware (z. B. ein Modul mit älterer Firmware, der G030-Multiswitch oder ein fremdes CRSF-Gerät).
 - Zwei Links: jedes Modul ohne Funk-Firmware.
 
 Im Ping meldet sich der Link ab v0.2.0 als „Brücke“, die Module zeigen ihn so in ihrer Gegenstellen-Liste.
@@ -61,9 +64,11 @@ Im Ping meldet sich der Link ab v0.2.0 als „Brücke“, die Module zeigen ihn 
 
 ## Flashen
 
-GitHub baut die Dateien bei jedem Push: Reiter **Actions** → „Firmware bauen“ → neuester Lauf → unten bei **Artifacts** `esp-now-crsf-link-s3`, `-c3` oder `-esp32`.
+Am einfachsten mit dem [PiperPilot Web-Flasher](https://mnorden81.github.io/PiperPilot-Web-Flasher/) (Chrome oder Edge): bei **CRSF-Link (ESP-NOW)** das Board wählen, **Installieren**, COM-Port wählen. Die Frage nach dem Löschen („Erase device“) mit **nicht löschen** beantworten, dann bleiben die Einstellungen erhalten. Angeboten wird immer das [neueste freigegebene Release](https://github.com/mnorden81/ESP32_ESP-NOW_CRSF-Link/releases/latest); dort liegt auch `<chip>-app.bin` für ein Update per WLAN.
 
-- `ESP32_ESP-NOW_CRSF-Link_xx_komplett.bin` per USB ab Adresse **0x0** flashen (z. B. mit dem Espressif Web-Flasher).
+Ungetestete Stände aus `main` baut GitHub bei jedem Push: Reiter **Actions** → „Firmware bauen“ → neuester Lauf → unten bei **Artifacts** `esp-now-crsf-link-s3`, `-c3` oder `-esp32`.
+
+- `ESP32_ESP-NOW_CRSF-Link_xx_komplett.bin` per USB ab Adresse **0x0** flashen (z. B. mit dem Espressif Web-Flasher). Das löscht alle Einstellungen.
 - `ESP32_ESP-NOW_CRSF-Link_xx_ota.bin` ist für ein späteres Update per WLAN: WebUI → „Firmware-Update“ (ab v0.3.0). Die Einstellungen bleiben erhalten.
 - Arduino IDE: `firmware/ESP32_ESP-NOW_CRSF-Link/ESP32_ESP-NOW_CRSF-Link.ino` öffnen. Board „ESP32S3 Dev Module“, „ESP32C3 Dev Module“ (beide USB CDC On Boot **an**) oder „ESP32 Dev Module“. esp32-Core 3.x, keine weiteren Bibliotheken.
 
@@ -133,7 +138,7 @@ Kennung und Funkkanal lassen sich nur in der WebUI ändern: ein Link hinter der 
 
 ## Verwandte Projekte
 
-RC-CRSF-Router-ESP32-S3, RC-Multiswitch-ESP32-C3/-S3, ESP32-Multiswitch-Basis_Ziege-One (alle mit RC_Common 1.5.0 `funk_link`).
+RC-CRSF-Router-ESP32-S3, RC-Multiswitch-ESP32-C3/-S3, ESP32-Multiswitch-Basis_Ziege-One, ESP32-Sound-Mini-S3, ESP32-Sound-Basis_Ziege-One, RC-Multiswitch-Sound-ESP32-S3 und RC-Sound-SD-ESP32-S3 (alle mit RC_Common `funk_link`, heute 1.7.0).
 
 ## Prüfstand (WebUI und Lua im Browser)
 

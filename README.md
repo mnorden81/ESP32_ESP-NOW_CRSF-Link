@@ -8,6 +8,12 @@ Autor: PiperPilot · Version 0.4.0 · bis v0.1.9 hieß das Projekt „Funk-Brüc
 ELRS-Empfänger --Kabel--> Link 1  ~~ ESP-NOW ~~>  Link 2 --Kabel--> Modul
 ```
 
+## Firmware-Video
+
+[![Firmware-Video Teil 5: ESP-NOW CRSF-Link (zum Abspielen anklicken)](https://github.com/mnorden81/RC-CRSF-Router-ESP32-S3/raw/main/docs/video/firmware/vorschau-teil5.jpg)](https://github.com/mnorden81/RC-CRSF-Router-ESP32-S3/blob/main/docs/video/firmware/PiperPilot_Firmware_Teil5_CRSF-Link.mp4)
+
+Teil 5 zeigt den ESP-NOW CRSF-Link mit Sprecher (ca. 2 Minuten): Status, Gegenstellen, Einstellungen und das eigene Lua-Menü. Alle sechs Teile der Reihe „PiperPilot Firmware im Überblick“ liegen im Repo [RC-CRSF-Router-ESP32-S3](https://github.com/mnorden81/RC-CRSF-Router-ESP32-S3/tree/main/docs/video/firmware).
+
 ## Testaufbau
 
 ![Testaufbau: ELRS-Empfänger mit CRSF-Link, dazu vier Module drahtlos per ESP-NOW, alle im ELRS-Lua des Senders sichtbar](docs/testaufbau-funk.jpg)

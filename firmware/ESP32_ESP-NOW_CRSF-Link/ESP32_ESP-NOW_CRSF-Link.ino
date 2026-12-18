@@ -37,46 +37,7 @@
  * Arduino IDE: esp32-Core 3.x. S3: "ESP32S3 Dev Module", USB CDC On Boot an.
  * C3: "ESP32C3 Dev Module", USB CDC On Boot an. Klassisch: "ESP32 Dev Module".
  *
- * Versionen:
- *   0.1.0  Erster Pruefstand: durchsichtige Bruecke, Messwerte, WebUI
- *   0.1.1  C3: BOOT-Taste ist GPIO9 (nicht GPIO0)
- *   0.1.2  Neustart der Gegenstelle erkennen: Paketnummer neu synchronisieren
- *          (vorher verwarf die andere Bruecke danach alle Daten als "alt")
- *   0.1.3  WLAN-Blitz blau laenger (0,3 s) und heller
- *   0.1.4  LED-Reihenfolge Standard GRB auch beim S3-Zero (an den Test-Boards
- *          geprueft); neuer NVS-Schluessel, damit alte Einstellung nicht greift
- *   0.1.5  UART pro loop()-Durchlauf begrenzen (Bruecke am Empfaenger hing
- *          sonst im Lesen fest: LED dauerhaft an, kein Ping, keine WebUI)
- *   0.1.6  Pull-up am CRSF-RX, damit ein offener Pin keine Stoerdaten liefert
- *   0.1.7  eigene MAC richtig lesen (war 00:00:...): WLAN-Name je Bruecke
- *          verschieden, Laufzeitmessung (Ping) funktioniert
- *   0.1.8  Verzoegerung beseitigt: USB-Ausgabe blockiert nicht mehr, wenn
- *          kein serieller Monitor offen ist; veraltete Kanal-Frames werden
- *          bei Rueckstau verworfen; UART-Sendepuffer; Zaehler fuer
- *          Warteschlange voll / verworfen in der WebUI
- *   0.1.9  Direkte Zustellung (Unicast) an bekannte Gegenstellen: der
- *          Funkchip wartet auf Quittung und wiederholt verlorene Pakete
- *          selbst (Rundruf nur noch, solange keine Gegenstelle bekannt ist).
- *          Name je Bruecke (WebUI, WLAN-Name, Gegenstellen-Tabelle) und
- *          automatische Anzeige "am Empfaenger" / "am Modul".
- *          Sendeleistung nach WLAN-Start erneut setzen. Neustart-Erkennung
- *          der Gegenstelle robuster (verfaelschte Verlustzahl).
- *   0.2.0  Eigenes Projekt "ESP32_ESP-NOW_CRSF-Link" (vorher Funk-Bruecke).
- *          WLAN-Name "CRSF-Link-XXXX" bzw. "Link-<Name>". Ping meldet
- *          zusaetzlich die Rolle "Bruecke" (RC_Common 1.5.0 funk_link,
- *          Multiswitch ab v5.01, CRSF-Router ab v0.4.0). Einstellungen
- *          aus v0.1.x bleiben erhalten.
- *   0.2.1  Gesamtzaehler fuer den Rueckweg Funk -> Kabel (Diagnose)
- *   0.3.0  Eigenes Lua-Menue am Sender (Ordner Funk, Gegenstellen, WLAN,
- *          Global) mit eigener CRSF-Adresse 0xB0 + Lua-Nr - 1 (Auto: am
- *          Empfaenger Nr 1, am Modul Nr 2). Kennung/Kanal im Lua nur
- *          Anzeige. Firmware-Update per WLAN (OTA), Export/Import der
- *          Einstellungen als Datei in der WebUI.
- *   0.3.1  S3: CRSF-Kabel an den Standard-UART-Pins RX 44 / TX 43 (wie
- *          Port A des Sound Mini S3), vorher GPIO5/GPIO6.
- *   0.4.0  Werkseinstellung mit Rueckhol-Kopie (WebUI, Lua-Ordner
- *          "Werkseinstellung", BOOT 10-15 s), factory_reset.* als Auszug
- *          aus RC_Common 1.7.0.
+ * Versionsgeschichte: siehe CHANGELOG.md im Repo.
  */
 
 #include <WiFi.h>

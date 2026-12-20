@@ -30,6 +30,10 @@
  *     http://192.168.1.1
  *   - BOOT-Taste 2-5 s halten und loslassen = WLAN an/aus (WLAN laeuft auf
  *     demselben Kanal wie ESP-NOW), 10-15 s = Werkseinstellung (v0.4.0)
+ *   - Seit v0.5.0 (Ideen aus Wilhelm Meiers ESP-NOW v5): mehrere CRSF-Frames
+ *     je Funkpaket (Buendel), ELRS-Link-Status von der Empfaengerseite
+ *     (Link weg = keine Kanaele mehr aufs Kabel), Neustart von ESP-NOW,
+ *     wenn der Funktreiber haengt. Kanaele ab Werk hoechstens alle 10 ms.
  *   - LED: gruen blinkt langsam = Funk-Verbindung da, gruen schnell = Funk
  *     da, aber keine Kanaele, rot = keine Funk-Verbindung, blau kurz =
  *     WLAN an (alle 2 s)
@@ -54,10 +58,11 @@
 #include "link_types.h"
 #include "link_crsf.h"
 #include "lua_menu.h"
+#include "funk_bundle.h"   // v0.5.0: Buendel + ELRS-Link-Status (Kopie aus RC_Common 1.10.0)
 
-#define FW_VERSION "0.4.0"
+#define FW_VERSION "0.5.0"
 // Parameter-Version im DEVICE_INFO: aendert sich mit jeder Firmware
-static const uint8_t FW_PARAM_VERSION = 40;
+static const uint8_t FW_PARAM_VERSION = 50;
 
 // ── Pins je Chip ──────────────────────────────────────────────────────
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -119,7 +124,7 @@ static void loadSettings() {
     cfg.channel    = prefs.getUChar("chan", 1);
     cfg.txPower    = prefs.getUChar("txp", 8);
     cfg.baud       = prefs.getUInt("baud", 420000);
-    cfg.rcInterval = prefs.getUChar("rcint", 0);
+    cfg.rcInterval = prefs.getUChar("rcint", 10);   // v0.5.0: ab Werk 10 ms (100 Hz)
     cfg.ledRgb     = prefs.getBool("ledrgb2", LED_RGB_DEFAULT);
     cfg.wifiOn     = prefs.getBool("wifi", true);
     String n       = prefs.getString("name", "");
@@ -149,7 +154,7 @@ static void saveSettings() {
 // ── Funk-Paket ────────────────────────────────────────────────────────
 // Kopf (7 Byte) + Nutzdaten. ESP-NOW erlaubt 250 Byte, ein CRSF-Frame hat
 // hoechstens 64 Byte.
-enum : uint8_t { PKT_DATA = 1, PKT_PING = 2, PKT_PONG = 3 };
+enum : uint8_t { PKT_DATA = 1, PKT_PING = 2, PKT_PONG = 3, PKT_BUNDLE = 4 };   // 4 ab v0.5.0
 struct __attribute__((packed)) PktHdr {
     uint8_t  magic0, magic1;   // 'P','F'
     uint8_t  version;          // Paketformat 1
@@ -159,7 +164,8 @@ struct __attribute__((packed)) PktHdr {
 };
 // name ab v0.1.9 (aeltere senden nur tUs), role/crsfAddr ab v0.2.0 (RC_Common 1.5.0:
 // 1 Zentrale, 2 Teilnehmer, 3 Bruecke; crsfAddr 0 = keine eigene Adresse)
-struct __attribute__((packed)) PingBody { uint32_t tUs; char name[16]; uint8_t role; uint8_t crsfAddr; };
+// caps ab v0.5.0 (RC_Common 1.10.0): Bit 0 = kann Buendel (PKT_BUNDLE)
+struct __attribute__((packed)) PingBody { uint32_t tUs; char name[16]; uint8_t role; uint8_t crsfAddr; uint8_t caps; };
 static constexpr int PING_NAME_LEN = 4 + 16;   // ab dieser Laenge steht der Name drin
 struct __attribute__((packed)) PongBody { uint8_t to[6]; uint32_t tUs; };
 
@@ -178,7 +184,16 @@ struct Counters {
 };
 static Counters cnt, cntSec, cntLast;   // gesamt, Stand der letzten Sekunde, Rate
 static uint32_t lastRcRadioMs = 0, lastRcUartMs = 0, lastRcSentMs = 0;
-static uint16_t txSeq = 0;
+static uint16_t txSeq = 0, txSeqB = 0;
+// v0.5.0: Buendel, ELRS-Link-Status, Selbstheilung
+static FunkBundle bundle;
+static FunkElrsState elrsCable;          // Link-Statistik 0x14 vom Kabel (Empfaengerseite)
+static uint32_t bundlesOut = 0, bundlesIn = 0, elrsDrop = 0, radioRestarts = 0;
+static volatile uint32_t sentCb = 0, lastCbMs = 0;
+static uint32_t sentSubmit = 0, waitSinceMs = 0;
+static uint16_t sendErrRun = 0;
+static constexpr uint32_t ACK_WAIT_MS = 200;   // keine Quittung so lange = Funktreiber haengt
+static constexpr uint16_t ERR_RUN_MAX = 50;    // bzw. so oft hintereinander Sendefehler
 static uint8_t lastOtherType = 0, lastOtherLen = 0;   // v0.2.1: letztes Nicht-Kanal-Frame aufs Kabel
 
 static Peer* findPeer(const uint8_t* mac, bool create) {
@@ -229,10 +244,21 @@ static bool isCrsfAddr(uint8_t a) {
     return a == 0x00 || a >= 0x80;
 }
 
-static void sendRaw(const uint8_t* data, size_t len) {
-    esp_err_t e = esp_now_send(BCAST, data, len);
-    if (e == ESP_OK) cnt.txPkts++; else cnt.sendErr++;
+// Jedes Senden laeuft hier durch (v0.5.0: zaehlt fuer die Selbstheilung)
+static bool linkSend(const uint8_t* mac, const uint8_t* data, size_t len) {
+    if (esp_now_send(mac, data, len) == ESP_OK) {
+        if ((int32_t)(sentSubmit - sentCb) <= 0) waitSinceMs = millis();   // erste offene Quittung
+        sentSubmit++;
+        sendErrRun = 0;
+        cnt.txPkts++;
+        return true;
+    }
+    if (sendErrRun < 0xFFFF) sendErrRun++;
+    cnt.sendErr++;
+    return false;
 }
+
+static void sendRaw(const uint8_t* data, size_t len) { linkSend(BCAST, data, len); }
 
 // Gegenstelle als ESP-NOW-Peer eintragen (fuer Unicast mit Quittung)
 static void peerRegister(Peer* p) {
@@ -250,27 +276,71 @@ static bool peerReachable(const Peer& p, uint32_t now) {
     return p.used && p.espAdded && p.lastAnyMs && now - p.lastAnyMs <= 1000;
 }
 
-static void sendTo(const uint8_t* mac, const uint8_t* data, size_t len) {
-    esp_err_t e = esp_now_send(mac, data, len);
-    if (e == ESP_OK) cnt.txPkts++; else cnt.sendErr++;
+static void sendTo(const uint8_t* mac, const uint8_t* data, size_t len) { linkSend(mac, data, len); }
+
+// v0.5.0: Buendel an alle Gegenstellen, die es koennen. Flags-Byte vorne:
+// ELRS-Link-Status vom Kabel (unbekannt, wenn hier keine 0x14 ankommt).
+static void flushBundle() {
+    if (bundle.empty()) { bundle.clear(); return; }
+    uint32_t now = millis();
+    uint8_t pkt[sizeof(PktHdr) + FUNK_BUNDLE_MAX];
+    PktHdr* h = (PktHdr*)pkt;
+    h->magic0 = 'P'; h->magic1 = 'F'; h->version = 1;
+    h->group = cfg.group; h->type = PKT_BUNDLE; h->seq = txSeqB++;
+    bundle.buf[0] = elrsCable.flags(now);
+    memcpy(pkt + sizeof(PktHdr), bundle.buf, bundle.len);
+    size_t len = sizeof(PktHdr) + bundle.len;
+    bundle.clear();
+    bundlesOut++;
+    for (auto& p : peers) if (peerReachable(p, now) && (p.caps & FUNK_CAP_BUNDLE)) sendTo(p.mac, pkt, len);
 }
 
 // Nutzdaten: direkt an jede bekannte Gegenstelle (Funkchip wiederholt
-// selbst, bis die Quittung kommt). Ist noch keine bekannt: Rundruf.
-static void sendData(const uint8_t* data, size_t len) {
-    uint32_t now = millis();
-    bool any = false;
-    for (auto& p : peers) if (peerReachable(p, now)) { sendTo(p.mac, data, len); any = true; }
-    if (!any) sendRaw(data, len);
-}
-
+// selbst, bis die Quittung kommt). Gegenstellen ab v0.5.0 / RC_Common 1.10.0
+// bekommen Buendel, aeltere ein Paket je Frame. Ist noch keine bekannt: Rundruf.
 static void radioSendFrame(const uint8_t* f, uint8_t flen) {
+    uint32_t now = millis();
     uint8_t pkt[sizeof(PktHdr) + 64];
     PktHdr* h = (PktHdr*)pkt;
-    h->magic0 = 'P'; h->magic1 = 'F'; h->version = 1;
-    h->group = cfg.group; h->type = PKT_DATA; h->seq = txSeq++;
-    memcpy(pkt + sizeof(PktHdr), f, flen);
-    sendData(pkt, sizeof(PktHdr) + flen);
+    bool any = false, anyBundle = false, built = false;
+    auto build = [&]() {
+        if (built) return;
+        h->magic0 = 'P'; h->magic1 = 'F'; h->version = 1;
+        h->group = cfg.group; h->type = PKT_DATA; h->seq = txSeq++;
+        memcpy(pkt + sizeof(PktHdr), f, flen);
+        built = true;
+    };
+    for (auto& p : peers) {
+        if (!peerReachable(p, now)) continue;
+        any = true;
+        if (p.caps & FUNK_CAP_BUNDLE) { anyBundle = true; continue; }
+        build();
+        sendTo(p.mac, pkt, sizeof(PktHdr) + flen);
+    }
+    if (!any) { build(); sendRaw(pkt, sizeof(PktHdr) + flen); return; }
+    if (anyBundle) {
+        if (!bundle.fits(flen)) flushBundle();
+        bundle.add(f, flen, now);
+        if (bundle.due(now)) flushBundle();
+    }
+}
+
+// v0.5.0: ELRS-Link laut Gegenstelle am Empfaenger: 0 unbekannt, 1 steht, 2 weg
+static uint8_t elrsFromPeers() {
+    uint32_t now = millis();
+    uint8_t code = 0;
+    for (auto& p : peers) {
+        if (!p.used || !p.elrsMs || now - p.elrsMs > FUNK_ELRS_HOLD_MS) continue;
+        uint8_t c = funkElrsCode(p.elrsFlags);
+        if (c == 2) return 2;
+        if (c == 1) code = 1;
+    }
+    return code;
+}
+// Anzeige: am Empfaenger der eigene Kabel-Status, sonst der der Gegenstelle
+static uint8_t elrsLinkCode() {
+    uint8_t own = funkElrsCode(elrsCable.flags(millis()));
+    return own ? own : elrsFromPeers();
 }
 
 // ── Eigenes Lua-Menue (v0.3.0) ────────────────────────────────────────
@@ -461,6 +531,7 @@ static void luaPoll() {
 
 static void onUartFrame(const uint8_t* f, uint8_t flen) {
     if (luaHandleFrame(f, flen, false)) return;   // v0.3.0: Anfrage an diesen Link
+    elrsCable.onFrame(f, flen, millis());         // v0.5.0: Link-Statistik vom Empfaenger
     cnt.uartIn++;
     if (f[2] != 0x16) cnt.otherIn++;
     if (f[2] == 0x16) {                        // RC Channels Packed
@@ -519,6 +590,49 @@ static void onRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len
     if (xQueueSend(rxQueue, &it, 0) != pdTRUE) cnt.queueFull++;
 }
 
+// Paketnummer pruefen und Statistik fuehren; false = doppelt.
+// Nummer springt zurueck = Gegenstelle wurde neu gestartet: neu
+// synchronisieren statt alles als "alt" zu verwerfen. Buendel (v0.5.0)
+// haben eine eigene Nummernfolge.
+static bool seqStep(Peer& p, uint16_t seq, bool bundled, uint32_t now) {
+    bool&     have = bundled ? p.haveSeqB : p.haveSeq;
+    uint16_t& last = bundled ? p.lastSeqB : p.lastSeq;
+    if (have) {
+        uint16_t d = (uint16_t)(seq - last);
+        if (d == 0) return false;                      // doppelt
+        if (d > 1000) d = 1;
+        if (d > 1) p.lost += d - 1;
+        uint32_t gap = now - p.lastMs;
+        if (gap > LINK_TIMEOUT_MS) p.dropouts++;
+        if (gap > p.maxGapMs)  p.maxGapMs  = gap;
+        if (gap > p.gapSecMax) p.gapSecMax = gap;
+    }
+    have = true; last = seq; p.lastMs = now;
+    p.rx++; p.rxSec++;
+    return true;
+}
+
+// Ein Frame aus dem Funk aufs Kabel geben
+static void deliverRadio(const uint8_t* f, uint8_t n, bool backlog) {
+    uint32_t now = millis();
+    if (crc8_d5(f + 2, f[1] - 1) != f[n - 1]) { cnt.crcErr++; cnt.crcRadio++; return; }
+    if (luaHandleFrame(f, n, true)) return;   // v0.3.0: Anfrage an diesen Link
+    if (f[2] == 0x16) {
+        // Rueckstau: liegen schon neuere Pakete in der Warteschlange, ist
+        // dieses Kanal-Frame veraltet -> nicht mehr aufs Kabel (sonst
+        // laeuft die Verzoegerung auf). Andere Frames (Lua, Telemetrie)
+        // werden immer weitergegeben.
+        if (backlog) { cnt.rcStale++; lastRcRadioMs = now; return; }
+        // v0.5.0: Empfaengerseite meldet "ELRS-Link weg" -> keine Kanaele
+        // aufs Kabel, das Modul geht in seinen Failsafe
+        if (elrsFromPeers() == 2) { elrsDrop++; return; }
+    }
+    Serial1.write(f, n);
+    cnt.uartOut++;
+    if (f[2] != 0x16) { cnt.otherOut++; lastOtherType = f[2]; lastOtherLen = n; }
+    if (f[2] == 0x16) { cnt.rcRadio++; lastRcRadioMs = now; }
+}
+
 static void handleRadio(const RxItem& it) {
     const PktHdr* h = (const PktHdr*)it.data;
     const uint8_t* body = it.data + sizeof(PktHdr);
@@ -531,34 +645,19 @@ static void handleRadio(const RxItem& it) {
 
     switch (h->type) {
     case PKT_DATA: {
-        if (p->haveSeq) {
-            uint16_t d = (uint16_t)(h->seq - p->lastSeq);
-            if (d == 0) break;                             // doppelt
-            // Nummer springt zurueck = Gegenstelle wurde neu gestartet:
-            // neu synchronisieren statt alles als "alt" zu verwerfen
-            // (v0.1.1 hat dann bis zu Minuten lang nichts weitergegeben).
-            if (d > 1000) d = 1;
-            if (d > 1) p->lost += d - 1;
-            uint32_t gap = now - p->lastMs;
-            if (gap > LINK_TIMEOUT_MS) p->dropouts++;
-            if (gap > p->maxGapMs)  p->maxGapMs  = gap;
-            if (gap > p->gapSecMax) p->gapSecMax = gap;
-        }
-        p->haveSeq = true; p->lastSeq = h->seq; p->lastMs = now;
-        p->rx++; p->rxSec++;
+        if (!seqStep(*p, h->seq, false, now)) break;
         cnt.dataRx++;
         if (blen < 4 || blen > 64 || body[1] + 2 != blen) { cnt.lenErr++; break; }
-        if (crc8_d5(body + 2, body[1] - 1) != body[blen - 1]) { cnt.crcErr++; cnt.crcRadio++; break; }
-        if (luaHandleFrame(body, (uint8_t)blen, true)) break;   // v0.3.0: Anfrage an diesen Link
-        // Rueckstau: liegen schon neuere Pakete in der Warteschlange, ist
-        // dieses Kanal-Frame veraltet -> nicht mehr aufs Kabel (sonst
-        // laeuft die Verzoegerung auf). Andere Frames (Lua, Telemetrie)
-        // werden immer weitergegeben.
-        if (body[2] == 0x16 && uxQueueMessagesWaiting(rxQueue) > 2) { cnt.rcStale++; lastRcRadioMs = now; break; }
-        Serial1.write(body, blen);
-        cnt.uartOut++;
-        if (body[2] != 0x16) { cnt.otherOut++; lastOtherType = body[2]; lastOtherLen = (uint8_t)blen; }
-        if (body[2] == 0x16) { cnt.rcRadio++; lastRcRadioMs = now; }
+        deliverRadio(body, (uint8_t)blen, uxQueueMessagesWaiting(rxQueue) > 2);
+        break;
+    }
+    case PKT_BUNDLE: {   // v0.5.0
+        if (blen < 1 || !seqStep(*p, h->seq, true, now)) break;
+        bundlesIn++;
+        if (p->role != 2) { p->elrsFlags = body[0]; p->elrsMs = now; }   // nicht von Teilnehmern
+        bool backlog = uxQueueMessagesWaiting(rxQueue) > 2;
+        int n = funkBundleEach(body, blen, [&](const uint8_t* f, uint8_t fl) { cnt.dataRx++; deliverRadio(f, fl, backlog); });
+        if (n < 0) cnt.lenErr++;
         break;
     }
     case PKT_PING: {
@@ -567,6 +666,9 @@ static void handleRadio(const RxItem& it) {
             memcpy(p->name, ((const PingBody*)body)->name, 16);
             p->name[16] = 0;
         }
+        // v0.5.0: Rolle und Faehigkeiten (aeltere Gegenstellen: keine Buendel)
+        p->role = blen >= PING_NAME_LEN + 2 ? ((const PingBody*)body)->role : 3;
+        p->caps = blen >= (int)sizeof(PingBody) ? ((const PingBody*)body)->caps : 0;
         uint8_t pkt[sizeof(PktHdr) + sizeof(PongBody)];
         PktHdr* o = (PktHdr*)pkt;
         o->magic0 = 'P'; o->magic1 = 'F'; o->version = 1;
@@ -601,6 +703,7 @@ static void sendPing() {
     strncpy(pb->name, cfg.name, sizeof(pb->name));
     pb->role = 3;          // Bruecke
     pb->crsfAddr = 0;
+    pb->caps = FUNK_CAP_BUNDLE;   // v0.5.0
     sendRaw(pkt, sizeof(pkt));          // Ping bleibt Rundruf: so finden sich neue Bruecken
 }
 
@@ -612,10 +715,23 @@ static void onSent(const esp_now_send_info_t* info, esp_now_send_status_t st) {
 #else
 static void onSent(const uint8_t* mac, esp_now_send_status_t st) {
 #endif
+    sentCb++;
+    lastCbMs = millis();
     if (st != ESP_NOW_SEND_SUCCESS && mac && memcmp(mac, BCAST, 6) != 0) cnt.noAck++;
 }
 
 // ── Funk starten ──────────────────────────────────────────────────────
+static void espNowSetup() {
+    esp_now_register_recv_cb(onRecv);
+    esp_now_register_send_cb(onSent);
+    esp_now_peer_info_t pi = {};
+    memcpy(pi.peer_addr, BCAST, 6);
+    pi.channel = cfg.channel;
+    pi.ifidx   = WIFI_IF_STA;
+    pi.encrypt = false;
+    esp_now_add_peer(&pi);
+}
+
 static void radioBegin() {
     WiFi.mode(WIFI_STA);               // STA-Schnittstelle fuer ESP-NOW (ohne Anmelden)
     WiFi.setSleep(false);              // kein Stromsparen = kurze Laufzeit
@@ -626,14 +742,30 @@ static void radioBegin() {
     if (esp_wifi_get_mac(WIFI_IF_STA, myMac) != ESP_OK || !(myMac[0] | myMac[1] | myMac[2] | myMac[3] | myMac[4] | myMac[5]))
         esp_read_mac(myMac, ESP_MAC_WIFI_STA);
     if (esp_now_init() != ESP_OK) { Serial.println("ESP-NOW Start fehlgeschlagen"); return; }
-    esp_now_register_recv_cb(onRecv);
-    esp_now_register_send_cb(onSent);
-    esp_now_peer_info_t pi = {};
-    memcpy(pi.peer_addr, BCAST, 6);
-    pi.channel = cfg.channel;
-    pi.ifidx   = WIFI_IF_STA;
-    pi.encrypt = false;
-    esp_now_add_peer(&pi);
+    espNowSetup();
+}
+
+// v0.5.0 Selbstheilung: haengt der Funktreiber (keine Sende-Quittung mehr
+// oder dauernd Sendefehler), ESP-NOW neu starten
+static void radioRestart(const char* why) {
+    radioRestarts++;
+    Serial.printf("Funk: Neustart ESP-NOW (%s), %lu. Mal\n", why, (unsigned long)radioRestarts);
+    esp_now_deinit();
+    if (esp_now_init() != ESP_OK) Serial.println("ESP-NOW Neustart fehlgeschlagen");
+    esp_wifi_set_channel(cfg.channel, WIFI_SECOND_CHAN_NONE);
+    esp_wifi_set_max_tx_power(cfg.txPower * 4);
+    espNowSetup();
+    for (auto& p : peers) { p.espAdded = false; if (p.used) peerRegister(&p); }
+    bundle.clear();
+    sentSubmit = 0; sentCb = 0; sendErrRun = 0;
+    waitSinceMs = lastCbMs = millis();
+}
+
+static void radioWatch() {
+    uint32_t now = millis();
+    if ((int32_t)(sentSubmit - sentCb) > 0 && now - waitSinceMs >= ACK_WAIT_MS &&
+        (int32_t)(now - lastCbMs) >= (int32_t)ACK_WAIT_MS) radioRestart("keine Quittung");
+    else if (sendErrRun >= ERR_RUN_MAX) radioRestart("Sendefehler");
 }
 
 // ── WebUI ─────────────────────────────────────────────────────────────
@@ -665,7 +797,7 @@ button{margin-top:12px;font-size:16px;padding:8px 14px;border:0;border-radius:6p
 <label>Funkkanal (1-13)<input name="chan" type="number" min="1" max="13"></label>
 <label>Sendeleistung<select name="txp"><option value="2">2 dBm</option><option value="5">5 dBm</option><option value="8">8 dBm</option><option value="11">11 dBm</option><option value="15">15 dBm</option><option value="20">20 dBm</option></select></label>
 <label>CRSF-Baudrate<select name="baud"><option>115200</option><option>400000</option><option>416666</option><option>420000</option><option>921600</option></select></label>
-<label>Kan&auml;le h&ouml;chstens alle ... ms funken (0 = jedes Frame)<input name="rcint" type="number" min="0" max="50"></label>
+<label>Kan&auml;le h&ouml;chstens alle ... ms funken (0 = jedes Frame, ab Werk 10)<input name="rcint" type="number" min="0" max="50"></label>
 <label>LED-Reihenfolge<select name="ledrgb"><option value="1">RGB (S3-Zero)</option><option value="0">GRB</option></select></label>
 <label>WLAN beim Start<select name="wifi"><option value="1">an</option><option value="0">aus (BOOT 2-5 s halten = an)</option></select></label>
 <label>Nr im Lua-Men&uuml; des Senders (jeder Link eine eigene)<select name="luanr"><option value="0">automatisch (am Empf&auml;nger 1, am Modul 2)</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></label>
@@ -691,7 +823,7 @@ $('ver').textContent='v'+s.ver;$('nm').textContent=s.name||'ESP-NOW-CRSF-Link';$
 $('st').innerHTML=s.link?'<span class="ok">Funk-Verbindung da</span>':'<span class="bad">keine Funk-Verbindung</span>';
 $('own').innerHTML=row('Kanal-Frames vom Kabel /s',s.rcUart)+row('Kanal-Frames aus Funk /s',s.rcRadio)+
 row('Frames Kabel → Funk /s',s.uartIn)+row('Frames Funk → Kabel /s',s.uartOut)+row('Gesendete Pakete /s',s.tx)+
-row('CRC-Fehler gesamt',s.crcErr)+row('Sendefehler gesamt',s.sendErr)+row('Nicht zugestellt (keine Quittung) gesamt',s.noAck)+row('Warteschlange voll gesamt',s.qFull)+row('Veraltete Kanal-Frames verworfen',s.stale)+row('Datenpakete aus Funk gesamt',s.dataRx)+row('davon Länge falsch / CRC falsch',s.lenErr+' / '+s.crcRadio)+row('Antworten Funk → Kabel gesamt (ohne Kanäle)',s.otherOut+(s.otherOut?' (zuletzt Typ 0x'+s.lastType.toString(16).toUpperCase()+', '+s.lastLen+' Byte)':''))+row('Anfragen Kabel → Funk gesamt (ohne Kanäle)',s.otherIn)+row('Lua-Men&uuml; am Sender','Nr '+s.luaNr+' (Adresse 0x'+s.luaAddr.toString(16).toUpperCase()+')'+(s.luaDup?' <span class="bad">Nr doppelt vergeben!</span>':'')+', Antworten '+s.luaTx)+row('Laufzeit',s.up+' s');
+row('CRC-Fehler gesamt',s.crcErr)+row('Sendefehler gesamt',s.sendErr)+row('Nicht zugestellt (keine Quittung) gesamt',s.noAck)+row('Warteschlange voll gesamt',s.qFull)+row('Veraltete Kanal-Frames verworfen',s.stale)+row('Datenpakete aus Funk gesamt',s.dataRx)+row('davon Länge falsch / CRC falsch',s.lenErr+' / '+s.crcRadio)+row('Antworten Funk → Kabel gesamt (ohne Kanäle)',s.otherOut+(s.otherOut?' (zuletzt Typ 0x'+s.lastType.toString(16).toUpperCase()+', '+s.lastLen+' Byte)':''))+row('Anfragen Kabel → Funk gesamt (ohne Kanäle)',s.otherIn)+row('ELRS-Link',['unbekannt (keine Link-Statistik)','<span class="ok">steht</span>','<span class="bad">weg</span>'][s.elrs||0])+row('Funkpakete mit mehreren Frames raus / rein',s.bundlesOut+' / '+s.bundlesIn)+row('Kanäle nicht ausgegeben (ELRS-Link weg)',s.elrsDrop)+row('Neustarts Funk (Selbstheilung)',s.restarts)+row('Lua-Men&uuml; am Sender','Nr '+s.luaNr+' (Adresse 0x'+s.luaAddr.toString(16).toUpperCase()+')'+(s.luaDup?' <span class="bad">Nr doppelt vergeben!</span>':'')+', Antworten '+s.luaTx)+row('Laufzeit',s.up+' s');
 let h='<tr><th>Gegenstelle</th><th>Pakete/s</th><th>verloren</th><th>Aussetzer &gt;200ms</th><th>l&auml;ngste L&uuml;cke</th><th>Laufzeit (eine Richtung)</th><th>RSSI</th></tr>';
 for(const p of s.peers){h+='<tr><td>'+(p.name?'<b>'+p.name+'</b> ':'')+p.mac.slice(-5)+(p.alive?'':' <span class="bad">weg</span>')+'</td><td>'+p.rx+'</td><td>'+p.lost+' ('+p.lossPct+' %)</td><td>'+p.drop+
 '</td><td>'+p.gapSec+' / '+p.maxGap+' ms</td><td>'+(p.rtt/2000).toFixed(2)+' ms (max '+(p.rttMax/2000).toFixed(2)+')</td><td>'+p.rssi+' dBm</td></tr>'}
@@ -744,6 +876,8 @@ static void handleStats() {
     j += ",\"otherIn\":" + String(cnt.otherIn) + ",\"otherOut\":" + String(cnt.otherOut);
     j += ",\"lastType\":" + String(lastOtherType) + ",\"lastLen\":" + String(lastOtherLen);
     j += ",\"luaNr\":" + String(luaNr()) + ",\"luaAddr\":" + String(luaAddr()) + ",\"luaDup\":" + String(luaDup() ? "true" : "false") + ",\"luaTx\":" + String(luaReplies);
+    j += ",\"elrs\":" + String(elrsLinkCode()) + ",\"restarts\":" + String(radioRestarts);
+    j += ",\"bundlesOut\":" + String(bundlesOut) + ",\"bundlesIn\":" + String(bundlesIn) + ",\"elrsDrop\":" + String(elrsDrop);
     j += ",\"up\":" + String(upSec) + ",\"peers\":[";
     bool first = true;
     for (auto& p : peers) {
@@ -755,7 +889,8 @@ static void handleStats() {
         j += "{\"name\":\"" + String(p.name) + "\",\"mac\":\"" + macStr(p.mac) + "\",\"alive\":" + String(p.lastAnyMs && now - p.lastAnyMs <= LINK_TIMEOUT_MS ? "true" : "false");
         j += ",\"rx\":" + String(p.rxSecLast) + ",\"lost\":" + String(p.lost) + ",\"lossPct\":" + String(pct, 2);
         j += ",\"drop\":" + String(p.dropouts) + ",\"gapSec\":" + String(p.gapSecLast) + ",\"maxGap\":" + String(p.maxGapMs);
-        j += ",\"rtt\":" + String(p.rttAvgUs) + ",\"rttMax\":" + String(p.rttMaxUs) + ",\"rssi\":" + String(p.rssi) + "}";
+        j += ",\"rtt\":" + String(p.rttAvgUs) + ",\"rttMax\":" + String(p.rttMaxUs) + ",\"rssi\":" + String(p.rssi);
+        j += ",\"bundle\":" + String((p.caps & FUNK_CAP_BUNDLE) ? "true" : "false") + "}";
     }
     j += "]}";
     web.send(200, "application/json", j);
@@ -987,7 +1122,9 @@ void loop() {
 
     uint32_t now = millis();
     static uint32_t lastPing = 0, lastSec = 0;
+    if (bundle.due(now)) flushBundle();          // v0.5.0
     if (now - lastPing >= PING_PERIOD_MS) { lastPing = now; sendPing(); }
+    radioWatch();                                // v0.5.0 Selbstheilung
     if (now - lastSec >= 1000) { lastSec += 1000; everySecond(); }
 
     // BOOT halten und loslassen (v0.4.0, RC_Common FactoryButton):

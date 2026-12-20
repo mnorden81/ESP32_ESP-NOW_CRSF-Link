@@ -2,6 +2,15 @@
 
 Bis v0.1.9 „Funk-Brücke“, Prüfstand im Repo RC-CRSF-Router-ESP32-S3 (`pruefstand/Funk_Bruecke/`). Neueste Version oben.
 
+## v0.5.0
+Ideen aus Wilhelm Meiers ESP-NOW-Protokoll v5 (ELRS-Fork `wmextensions`), passend zu RC_Common 1.10.0 in den Modulen.
+- **Bündel:** Mehrere CRSF-Frames in einem Funkpaket (neuer Pakettyp 4). Ein Kanal-Frame schickt das Bündel sofort, sonst spätestens nach 3 ms. Nur an Gegenstellen, die es im Ping melden (Link ab v0.5.0, Module ab RC_Common 1.10.0); ältere bekommen weiter ein Paket je Frame.
+- **Kanalrate ab Werk 10 ms** (100 Hz) statt jedes Frame. Gilt für neue Links und nach Werkseinstellung; ein vorhandener Link behält seinen Wert (Lua „Kanäle alle“ oder WebUI).
+- **ELRS-Link-Status:** Am Empfänger wertet der Link die Link-Statistik (0x14, Uplink-LQ) aus und schickt in jedem Bündel mit, ob der ELRS-Link steht. Meldet die Empfängerseite „weg“, schreibt der Link am Modul keine Kanäle mehr aufs Kabel, das Modul geht in seinen Failsafe. Ohne Link-Statistik (kein ELRS) bleibt alles wie bisher.
+- **Selbstheilung:** 200 ms ohne Sende-Quittung oder 50 Sendefehler hintereinander = ESP-NOW-Neustart.
+- WebUI: ELRS-Link, Bündel raus/rein, Kanäle nicht ausgegeben, Neustarts Funk. `funk_bundle.h` ist eine unveränderte Kopie aus RC_Common 1.10.0.
+- Noch nicht auf Hardware getestet.
+
 ## v0.4.0
 - **Neu: Werkseinstellung mit Rückhol-Kopie** (gleich wie in den Modulen, `factory_reset.*` als Auszug aus RC_Common 1.7.0 im Sketch-Ordner). Löscht den NVS-Bereich `funkbr` und startet neu. Vorher legt der Link eine Rückhol-Kopie an, „Letzten Reset rückgängig“ / Lua „Reset rueckgaengig“ spielt sie zurück.
 - Auslöser: WebUI-Karte „Werkseinstellung“; Lua-Ordner „Werkseinstellung“ (Felder 20–23, „Sicher?“ und innerhalb von 10 s „JA, jetzt“); BOOT-Taste 10–15 s halten und loslassen (LED blinkt rot, ab 10 s Dauer-Rot, über 15 s = Abbruch).

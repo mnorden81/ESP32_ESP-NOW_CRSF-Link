@@ -17,7 +17,9 @@ PST.register('mock_link', function (variant, ctx) {
     s.dataRx = Math.round(t * 12); s.otherIn = Math.round(t * 2); s.otherOut = Math.round(t * 2); s.lastType = 0x2b; s.lastLen = 18;
     s.up = Math.round(t) + 95; s.luaNr = boot.luanr || 1; s.luaAddr = 0xB0 + s.luaNr - 1; s.luaDup = false; s.luaTx = 24;
     s.peers = [{ name: 'Multiswitch', mac: '24:6F:28:AA:20:02', alive: true, rx: 12, lost: Math.round(t / 40), lossPct: 0.2, drop: 0,
-      gapSec: 38, maxGap: 61, rtt: 2600, rttMax: 5200, rssi: -48 }];
+      gapSec: 38, maxGap: 61, rtt: 2600, rttMax: 5200, rssi: -48, bundle: true }];
+    // v0.5.0: ELRS-Link steht, Buendel laufen
+    s.elrs = 1; s.restarts = 0; s.bundlesOut = Math.round(t * 100); s.bundlesIn = Math.round(t * 10); s.elrsDrop = 0;
     return s;
   }
   // v0.4.0: Werkseinstellung mit Rueckhol-Kopie (NVS "funkbr")

@@ -31,6 +31,9 @@ Rund zwei Minuten Überblick über das ganze CRSF-Ökosystem: CRSF-Router, Multi
 - **Durchsichtig:** jedes gültige CRSF-Frame vom Kabel (CRC geprüft) wird gefunkt, jedes gefunkte Frame aufs Kabel geschrieben. Kanäle, Telemetrie und das Lua-Menü des Senders laufen ohne Änderung an den Modulen.
 - **Gleiche Firmware für beide Seiten**, keine Rolle einzustellen. Die WebUI zeigt automatisch „am Empfänger“ oder „am Modul“.
 - **Direkte Zustellung (Unicast)** an jede bekannte Gegenstelle: der Funkchip wartet auf die Quittung und wiederholt verlorene Pakete selbst. Ein Rundruf-Ping alle 200 ms findet neue Gegenstellen.
+- **Bündel (seit v0.5.0):** Mehrere CRSF-Frames (Kanäle, Telemetrie, Lua) fahren in einem Funkpaket. Das spart Funkzeit und stört den ELRS-Empfänger daneben weniger. Ältere Gegenstellen bekommen weiter ein Paket je Frame.
+- **ELRS-Link-Status (seit v0.5.0):** Der Link am Empfänger liest die Link-Statistik des Empfängers und schickt mit, ob der ELRS-Link steht. Ist er weg, gibt der Link (oder das Modul mit eingebautem Funk) am Modul keine Kanäle mehr aus, das Modul geht sofort in seinen Failsafe. Ohne Link-Statistik (anderer Empfänger) bleibt alles wie bisher.
+- **Selbstheilung (seit v0.5.0):** Kommt vom Funkchip keine Sende-Quittung mehr oder schlägt das Senden dauernd fehl, startet der Link ESP-NOW neu. Die WebUI zählt die Neustarts.
 - **Netz:** alle Links und Module mit derselben Fahrzeug-Kennung und demselben Funkkanal gehören zusammen (bis 8 Gegenstellen).
 - **Failsafe:** kommt nichts mehr aus dem Funk, schreibt der Link nichts aufs Kabel. Das Modul geht in seinen eigenen Failsafe wie bei abgezogenem Kabel.
 - **Messwerte** je Gegenstelle: Pakete/s, Verlust, Aussetzer > 200 ms, längste Lücke, Laufzeit, RSSI. In der WebUI und im seriellen Monitor (115200).
@@ -114,7 +117,7 @@ Jeder Link erscheint im ELRS-Lua als eigenes Gerät:
 
 Kennung und Funkkanal lassen sich nur in der WebUI ändern: ein Link hinter der Funkstrecke wäre nach einer Änderung sofort nicht mehr erreichbar. Die CRSF-Adresse ist 0xB0 + Lua-Nr − 1. „Automatisch“ gibt am Empfänger Nr 1 und am Modul Nr 2. Hängen mehrere Links an Modulen, in der WebUI feste Nummern vergeben.
 
-**Einstellungen** (auf allen Teilen gleich): Fahrzeug-Kennung 1–255 (Standard 1), Funkkanal 1–13 (Standard 1), Sendeleistung 2–20 dBm (Standard 8, im Modell besser 20), CRSF-Baudrate (Standard 420000), „Kanäle höchstens alle … ms“ (Standard 0 = jedes Frame), Name, LED-Reihenfolge, WLAN beim Start, Nr im Lua-Menü (Standard automatisch).
+**Einstellungen** (auf allen Teilen gleich): Fahrzeug-Kennung 1–255 (Standard 1), Funkkanal 1–13 (Standard 1), Sendeleistung 2–20 dBm (Standard 8, im Modell besser 20), CRSF-Baudrate (Standard 420000), „Kanäle höchstens alle … ms“ (Standard 10 ms seit v0.5.0, 0 = jedes Frame), Name, LED-Reihenfolge, WLAN beim Start, Nr im Lua-Menü (Standard automatisch).
 
 ## Testablauf
 

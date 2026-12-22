@@ -2,6 +2,11 @@
 
 Bis v0.1.9 „Funk-Brücke“, Prüfstand im Repo RC-CRSF-Router-ESP32-S3 (`pruefstand/Funk_Bruecke/`). Neueste Version oben.
 
+## v0.5.1
+- **WLAN bleibt am Windows-Laptop verbunden (RC_Common 1.10.2):** Das Modul meldet sich beim Verbinden nicht mehr als Router (DHCP ohne Gateway und DNS). Vorher trug Windows 10/11 das Modul als Weg ins Internet ein und trennte nach einigen Minuten, erst Neuverbinden half.
+- **Kein langer Hänger mehr, wenn ein Gerät aus dem WLAN fällt:** Die Hauptseite wird mit 3 s Zeitlimit gesendet (vorher bis zu 17 s Stillstand, `errno 11` im Log).
+- Gleicher Fix wie Sound-Basis v7.46, dort auf Hardware getestet. In diesem Modul noch nicht auf Hardware getestet.
+
 ## v0.5.0
 Ideen aus Wilhelm Meiers ESP-NOW-Protokoll v5 (ELRS-Fork `wmextensions`), passend zu RC_Common 1.10.0 in den Modulen.
 - **Bündel:** Mehrere CRSF-Frames in einem Funkpaket (neuer Pakettyp 4). Ein Kanal-Frame schickt das Bündel sofort, sonst spätestens nach 3 ms. Nur an Gegenstellen, die es im Ping melden (Link ab v0.5.0, Module ab RC_Common 1.10.0); ältere bekommen weiter ein Paket je Frame.

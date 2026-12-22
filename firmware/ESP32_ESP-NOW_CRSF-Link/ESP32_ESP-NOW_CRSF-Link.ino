@@ -59,10 +59,11 @@
 #include "link_crsf.h"
 #include "lua_menu.h"
 #include "funk_bundle.h"   // v0.5.0: Buendel + ELRS-Link-Status (Kopie aus RC_Common 1.10.0)
+#include "wifi_ap.h"       // v0.5.1: DHCP ohne Router, Seite mit Zeitlimit (Kopie aus RC_Common 1.10.2)
 
-#define FW_VERSION "0.5.0"
+#define FW_VERSION "0.5.1"
 // Parameter-Version im DEVICE_INFO: aendert sich mit jeder Firmware
-static const uint8_t FW_PARAM_VERSION = 50;
+static const uint8_t FW_PARAM_VERSION = 51;
 
 // ── Pins je Chip ──────────────────────────────────────────────────────
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -977,6 +978,7 @@ static void wifiApSet(bool on) {
         WiFi.mode(WIFI_AP_STA);            // AP dazu, STA bleibt fuer ESP-NOW
         WiFi.softAP(apName, "123456789", cfg.channel);
         WiFi.softAPConfig(ip, ip, mask);
+        rcApDhcpOhneRouter();   // Windows trennt sonst nach einigen Minuten (RC_Common 1.10.2)
         // AP-Start kann Kanal/Sendeleistung zuruecksetzen -> erneut setzen
         esp_wifi_set_channel(cfg.channel, WIFI_SECOND_CHAN_NONE);
         esp_wifi_set_max_tx_power(cfg.txPower * 4);
@@ -1096,7 +1098,7 @@ void setup() {
     radioBegin();
     if (cfg.name[0]) snprintf(apName, sizeof(apName), "Link-%s", cfg.name);
     else             snprintf(apName, sizeof(apName), "CRSF-Link-%02X%02X", myMac[4], myMac[5]);
-    web.on("/", [] { web.send_P(200, "text/html", PAGE); });
+    web.on("/", [] { rcSendPage(web, "text/html", (const uint8_t*)PAGE, strlen(PAGE)); });   // 3 s Zeitlimit (RC_Common 1.10.2)
     web.on("/api/stats", handleStats);
     web.on("/api/config", HTTP_GET, handleConfigGet);
     web.on("/api/config", HTTP_POST, handleConfigPost);

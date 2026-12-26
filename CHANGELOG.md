@@ -2,6 +2,11 @@
 
 Bis v0.1.9 „Funk-Brücke“, Prüfstand im Repo RC-CRSF-Router-ESP32-S3 (`pruefstand/Funk_Bruecke/`). Neueste Version oben.
 
+## v0.6.0
+- **Optional Bindephrase statt Fahrzeug-Kennung (RC_Common 1.12.0):** In der WebUI kann eine Bindephrase eingetragen werden, zum Beispiel dieselbe wie bei ELRS. Der Link rechnet daraus die 6-Byte-UID (MD5 wie ELRS) und sendet Paketkopf Version 2; er spricht dann nur mit Teilen mit derselben Phrase. „Bindephrase löschen“ schaltet zurück auf die Kennung. Ohne Phrase bleibt alles wie bisher.
+- Module brauchen dafür RC-Multiswitch v5.20, MS-Sound v1.35, Sound Mini v0.31, Sound-Basis v7.49 oder Router S3 v0.5.3. Alle Teile eines Fahrzeugs gleich einstellen (Phrase mit Phrase, Kennung mit Kennung).
+- Lua zeigt bei „Kennung“ dann „Bindephrase (WebUI)“. Noch nicht auf Hardware getestet.
+
 ## v0.5.1
 - **WLAN bleibt am Windows-Laptop verbunden (RC_Common 1.10.2):** Das Modul meldet sich beim Verbinden nicht mehr als Router (DHCP ohne Gateway und DNS). Vorher trug Windows 10/11 das Modul als Weg ins Internet ein und trennte nach einigen Minuten, erst Neuverbinden half.
 - **Kein langer Hänger mehr, wenn ein Gerät aus dem WLAN fällt:** Die Hauptseite wird mit 3 s Zeitlimit gesendet (vorher bis zu 17 s Stillstand, `errno 11` im Log).

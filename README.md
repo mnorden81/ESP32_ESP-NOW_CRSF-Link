@@ -34,7 +34,7 @@ Rund zwei Minuten Überblick über das ganze CRSF-Ökosystem: CRSF-Router, Multi
 - **Bündel (seit v0.5.0):** Mehrere CRSF-Frames (Kanäle, Telemetrie, Lua) fahren in einem Funkpaket. Das spart Funkzeit und stört den ELRS-Empfänger daneben weniger. Ältere Gegenstellen bekommen weiter ein Paket je Frame.
 - **ELRS-Link-Status (seit v0.5.0):** Der Link am Empfänger liest die Link-Statistik des Empfängers und schickt mit, ob der ELRS-Link steht. Ist er weg, gibt der Link (oder das Modul mit eingebautem Funk) am Modul keine Kanäle mehr aus, das Modul geht sofort in seinen Failsafe. Ohne Link-Statistik (anderer Empfänger) bleibt alles wie bisher.
 - **Selbstheilung (seit v0.5.0):** Kommt vom Funkchip keine Sende-Quittung mehr oder schlägt das Senden dauernd fehl, startet der Link ESP-NOW neu. Die WebUI zählt die Neustarts.
-- **Netz:** alle Links und Module mit derselben Fahrzeug-Kennung und demselben Funkkanal gehören zusammen (bis 8 Gegenstellen).
+- **Netz:** alle Links und Module mit derselben Fahrzeug-Kennung und demselben Funkkanal gehören zusammen (bis 8 Gegenstellen). Ab v0.6.0 optional statt der Kennung eine **Bindephrase** (zum Beispiel dieselbe wie bei ELRS, 6-Byte-UID wie ELRS): dann auf allen Teilen dieselbe Phrase eintragen.
 - **Failsafe:** kommt nichts mehr aus dem Funk, schreibt der Link nichts aufs Kabel. Das Modul geht in seinen eigenen Failsafe wie bei abgezogenem Kabel.
 - **Messwerte** je Gegenstelle: Pakete/s, Verlust, Aussetzer > 200 ms, längste Lücke, Laufzeit, RSSI. In der WebUI und im seriellen Monitor (115200).
 - Läuft auf ESP32-S3-Zero, ESP32-C3 und klassischem ESP32, auch gemischt.
@@ -159,7 +159,7 @@ Kennung und Funkkanal lassen sich nur in der WebUI ändern: ein Link hinter der 
 
 - Die Laufzeit misst nur den Funkweg, nicht das Kabel davor und danach.
 - Bei 500 Hz belegt der Funk viel Sendezeit. „Kanäle höchstens alle 4 ms“ begrenzt das.
-- Keine Verschlüsselung, nur die Fahrzeug-Kennung trennt Fahrzeuge.
+- Keine Verschlüsselung, nur die Fahrzeug-Kennung bzw. die UID aus der Bindephrase (ab v0.6.0) trennt Fahrzeuge.
 - ESP-NOW und ELRS nutzen beide 2,4 GHz. Den Link nicht direkt an die Empfängerantenne legen.
 
 ## Ordner

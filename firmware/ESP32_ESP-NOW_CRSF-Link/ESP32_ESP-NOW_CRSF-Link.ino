@@ -58,12 +58,13 @@
 #include "link_types.h"
 #include "link_crsf.h"
 #include "lua_menu.h"
-#include "funk_bundle.h"   // v0.5.0: Buendel + ELRS-Link-Status (Kopie aus RC_Common 1.10.0)
+#include "funk_bundle.h"   // v0.5.0: Buendel + ELRS-Link-Status (Kopie aus RC_Common 1.12.0, Paketkopf v2)
+#include "funk_wm.h"       // v0.6.0: nur wmUidFromPhrase() (MD5 wie ELRS), Kopie aus RC_Common 1.12.0
 #include "wifi_ap.h"       // v0.5.1: DHCP ohne Router, Seite mit Zeitlimit (Kopie aus RC_Common 1.10.2)
 
-#define FW_VERSION "0.5.1"
+#define FW_VERSION "0.6.0"
 // Parameter-Version im DEVICE_INFO: aendert sich mit jeder Firmware
-static const uint8_t FW_PARAM_VERSION = 51;
+static const uint8_t FW_PARAM_VERSION = 60;
 
 // ── Pins je Chip ──────────────────────────────────────────────────────
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -115,6 +116,8 @@ struct Settings {
     bool     wifiOn;       // WLAN beim Start an
     char     name[17];     // frei waehlbarer Name, z. B. "Empfaenger"
     uint8_t  luaNr;        // v0.3.0: Nr im Lua-Menue 1..8, 0 = automatisch
+    uint8_t  uid[6];       // v0.6.0: UID aus der Bindephrase (MD5 wie ELRS)
+    bool     uidSet;       //   gesetzt: Paketkopf v2, UID statt Kennung
 };
 static Settings cfg;
 static Preferences prefs;
@@ -131,6 +134,8 @@ static void loadSettings() {
     String n       = prefs.getString("name", "");
     strlcpy(cfg.name, n.c_str(), sizeof(cfg.name));
     cfg.luaNr      = prefs.getUChar("luanr", 0);
+    cfg.uidSet     = prefs.getBytes("uid", cfg.uid, 6) == 6;   // v0.6.0
+    if (!cfg.uidSet) memset(cfg.uid, 0, 6);
     prefs.end();
     if (cfg.luaNr > 8) cfg.luaNr = 0;
     if (cfg.group == 0) cfg.group = 1;
@@ -149,10 +154,21 @@ static void saveSettings() {
     prefs.putBool ("wifi",  cfg.wifiOn);
     prefs.putString("name", cfg.name);
     prefs.putUChar("luanr", cfg.luaNr);
+    if (cfg.uidSet) prefs.putBytes("uid", cfg.uid, 6);   // v0.6.0
+    else if (prefs.isKey("uid")) prefs.remove("uid");
     prefs.end();
 }
 
 // ── Funk-Paket ────────────────────────────────────────────────────────
+// v0.6.0: mit Bindephrase Paketkopf Version 2 (13 Byte, UID statt Kennung),
+// sonst Version 1 wie bisher; funkWriteHdr()/funkCheckHdr() in funk_bundle.h.
+static const uint8_t* myUid() { return cfg.uidSet ? cfg.uid : nullptr; }
+static String uidText() {
+    if (!cfg.uidSet) return String();
+    char b[18];
+    snprintf(b, sizeof(b), "%02x:%02x:%02x:%02x:%02x:%02x", cfg.uid[0], cfg.uid[1], cfg.uid[2], cfg.uid[3], cfg.uid[4], cfg.uid[5]);
+    return String(b);
+}
 // Kopf (7 Byte) + Nutzdaten. ESP-NOW erlaubt 250 Byte, ein CRSF-Frame hat
 // hoechstens 64 Byte.
 enum : uint8_t { PKT_DATA = 1, PKT_PING = 2, PKT_PONG = 3, PKT_BUNDLE = 4 };   // 4 ab v0.5.0
@@ -284,13 +300,11 @@ static void sendTo(const uint8_t* mac, const uint8_t* data, size_t len) { linkSe
 static void flushBundle() {
     if (bundle.empty()) { bundle.clear(); return; }
     uint32_t now = millis();
-    uint8_t pkt[sizeof(PktHdr) + FUNK_BUNDLE_MAX];
-    PktHdr* h = (PktHdr*)pkt;
-    h->magic0 = 'P'; h->magic1 = 'F'; h->version = 1;
-    h->group = cfg.group; h->type = PKT_BUNDLE; h->seq = txSeqB++;
+    uint8_t pkt[FUNK_HDR_MAX + FUNK_BUNDLE_MAX];
+    uint8_t hl = funkWriteHdr(pkt, myUid(), cfg.group, PKT_BUNDLE, txSeqB++);
     bundle.buf[0] = elrsCable.flags(now);
-    memcpy(pkt + sizeof(PktHdr), bundle.buf, bundle.len);
-    size_t len = sizeof(PktHdr) + bundle.len;
+    memcpy(pkt + hl, bundle.buf, bundle.len);
+    size_t len = hl + bundle.len;
     bundle.clear();
     bundlesOut++;
     for (auto& p : peers) if (peerReachable(p, now) && (p.caps & FUNK_CAP_BUNDLE)) sendTo(p.mac, pkt, len);
@@ -301,14 +315,13 @@ static void flushBundle() {
 // bekommen Buendel, aeltere ein Paket je Frame. Ist noch keine bekannt: Rundruf.
 static void radioSendFrame(const uint8_t* f, uint8_t flen) {
     uint32_t now = millis();
-    uint8_t pkt[sizeof(PktHdr) + 64];
-    PktHdr* h = (PktHdr*)pkt;
+    uint8_t pkt[FUNK_HDR_MAX + 64];
+    uint8_t hl = FUNK_HDR_V1;
     bool any = false, anyBundle = false, built = false;
     auto build = [&]() {
         if (built) return;
-        h->magic0 = 'P'; h->magic1 = 'F'; h->version = 1;
-        h->group = cfg.group; h->type = PKT_DATA; h->seq = txSeq++;
-        memcpy(pkt + sizeof(PktHdr), f, flen);
+        hl = funkWriteHdr(pkt, myUid(), cfg.group, PKT_DATA, txSeq++);
+        memcpy(pkt + hl, f, flen);
         built = true;
     };
     for (auto& p : peers) {
@@ -316,9 +329,9 @@ static void radioSendFrame(const uint8_t* f, uint8_t flen) {
         any = true;
         if (p.caps & FUNK_CAP_BUNDLE) { anyBundle = true; continue; }
         build();
-        sendTo(p.mac, pkt, sizeof(PktHdr) + flen);
+        sendTo(p.mac, pkt, hl + flen);
     }
-    if (!any) { build(); sendRaw(pkt, sizeof(PktHdr) + flen); return; }
+    if (!any) { build(); sendRaw(pkt, hl + flen); return; }
     if (anyBundle) {
         if (!bundle.fits(flen)) flushBundle();
         bundle.add(f, flen, now);
@@ -415,7 +428,10 @@ static void luaViewFunkFolder(uint8_t, LuaView& v, char* buf) {
     v.name = buf;
 }
 static void luaViewRole(uint8_t, LuaView& v, char*)  { v.text = roleTextPlain(); }
-static void luaViewGroup(uint8_t, LuaView& v, char* buf) { snprintf(buf, LUA_VIEW_BUF, "%u (WebUI)", (unsigned)cfg.group); v.text = buf; }
+static void luaViewGroup(uint8_t, LuaView& v, char* buf) {
+    if (cfg.uidSet) { v.text = "Bindephrase (WebUI)"; return; }   // v0.6.0
+    snprintf(buf, LUA_VIEW_BUF, "%u (WebUI)", (unsigned)cfg.group); v.text = buf;
+}
 static void luaViewChan(uint8_t, LuaView& v, char* buf)  { snprintf(buf, LUA_VIEW_BUF, "%u (WebUI)", (unsigned)cfg.channel); v.text = buf; }
 static void luaViewRate(uint8_t, LuaView& v, char*)  { if (!atReceiver()) v.hidden = true; }
 static void luaViewConn(uint8_t, LuaView& v, char* buf) {
@@ -577,8 +593,7 @@ static void pollUart() {
 // ── ESP-NOW Empfang (WLAN-Task) ───────────────────────────────────────
 static void onRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
     if (len < (int)sizeof(PktHdr) || len > 250) return;
-    const PktHdr* h = (const PktHdr*)data;
-    if (h->magic0 != 'P' || h->magic1 != 'F' || h->version != 1 || h->group != cfg.group) return;
+    if (!funkCheckHdr(data, len, cfg.group, myUid())) return;   // v0.6.0: Kennung oder Bindephrase
     RxItem it;
     memcpy(it.mac, info->src_addr, 6);
     it.len = (uint8_t)len;
@@ -636,8 +651,9 @@ static void deliverRadio(const uint8_t* f, uint8_t n, bool backlog) {
 
 static void handleRadio(const RxItem& it) {
     const PktHdr* h = (const PktHdr*)it.data;
-    const uint8_t* body = it.data + sizeof(PktHdr);
-    int blen = it.len - sizeof(PktHdr);
+    const uint8_t hl = it.data[2] == 2 ? FUNK_HDR_V2 : FUNK_HDR_V1;   // v0.6.0 (in onRecv geprueft)
+    const uint8_t* body = it.data + hl;
+    int blen = it.len - hl;
     uint32_t now = millis();
     Peer* p = findPeer(it.mac, true);
     if (!p) return;
@@ -670,14 +686,12 @@ static void handleRadio(const RxItem& it) {
         // v0.5.0: Rolle und Faehigkeiten (aeltere Gegenstellen: keine Buendel)
         p->role = blen >= PING_NAME_LEN + 2 ? ((const PingBody*)body)->role : 3;
         p->caps = blen >= (int)sizeof(PingBody) ? ((const PingBody*)body)->caps : 0;
-        uint8_t pkt[sizeof(PktHdr) + sizeof(PongBody)];
-        PktHdr* o = (PktHdr*)pkt;
-        o->magic0 = 'P'; o->magic1 = 'F'; o->version = 1;
-        o->group = cfg.group; o->type = PKT_PONG; o->seq = 0;
-        PongBody* pb = (PongBody*)(pkt + sizeof(PktHdr));
+        uint8_t pkt[FUNK_HDR_MAX + sizeof(PongBody)];
+        uint8_t ohl = funkWriteHdr(pkt, myUid(), cfg.group, PKT_PONG, 0);
+        PongBody* pb = (PongBody*)(pkt + ohl);
         memcpy(pb->to, it.mac, 6);
         pb->tUs = ((const PingBody*)body)->tUs;
-        sendTo(it.mac, pkt, sizeof(pkt));
+        sendTo(it.mac, pkt, ohl + sizeof(PongBody));
         break;
     }
     case PKT_PONG: {
@@ -694,18 +708,16 @@ static void handleRadio(const RxItem& it) {
 }
 
 static void sendPing() {
-    uint8_t pkt[sizeof(PktHdr) + sizeof(PingBody)];
-    PktHdr* h = (PktHdr*)pkt;
-    h->magic0 = 'P'; h->magic1 = 'F'; h->version = 1;
-    h->group = cfg.group; h->type = PKT_PING; h->seq = 0;
-    PingBody* pb = (PingBody*)(pkt + sizeof(PktHdr));
+    uint8_t pkt[FUNK_HDR_MAX + sizeof(PingBody)];
+    uint8_t hl = funkWriteHdr(pkt, myUid(), cfg.group, PKT_PING, 0);
+    PingBody* pb = (PingBody*)(pkt + hl);
     pb->tUs = micros();
     memset(pb->name, 0, sizeof(pb->name));
     strncpy(pb->name, cfg.name, sizeof(pb->name));
     pb->role = 3;          // Bruecke
     pb->crsfAddr = 0;
     pb->caps = FUNK_CAP_BUNDLE;   // v0.5.0
-    sendRaw(pkt, sizeof(pkt));          // Ping bleibt Rundruf: so finden sich neue Bruecken
+    sendRaw(pkt, hl + sizeof(PingBody));   // Ping bleibt Rundruf: so finden sich neue Bruecken
 }
 
 // Quittung je Unicast-Paket (Rundruf hat keine): fehlt sie auch nach den
@@ -794,7 +806,9 @@ button{margin-top:12px;font-size:16px;padding:8px 14px;border:0;border-radius:6p
 <div class="card"><b>Einstellungen</b> <small>(beide Br&uuml;cken gleich einstellen; Speichern startet neu)</small>
 <form id="f">
 <label>Name dieser Br&uuml;cke (z. B. Empfaenger, Multiswitch; max. 16 Zeichen, nur Buchstaben/Ziffern)<input name="name" maxlength="16"></label>
-<label>Fahrzeug-Kennung (1-255)<input name="group" type="number" min="1" max="255"></label>
+<label>Fahrzeug-Kennung (1-255, gilt nur ohne Bindephrase)<input name="group" type="number" min="1" max="255"></label>
+<label>Bindephrase (optional, z. B. dieselbe wie bei ELRS; leer lassen = unver&auml;ndert). Aktuell: <b id="uidnow">-</b><input name="phrase" maxlength="100" autocomplete="off" placeholder="nur bei &Auml;nderung eintragen"></label>
+<label><input name="phrase_clear" type="checkbox" value="1" style="width:auto"> Bindephrase l&ouml;schen (wieder Kennung)</label>
 <label>Funkkanal (1-13)<input name="chan" type="number" min="1" max="13"></label>
 <label>Sendeleistung<select name="txp"><option value="2">2 dBm</option><option value="5">5 dBm</option><option value="8">8 dBm</option><option value="11">11 dBm</option><option value="15">15 dBm</option><option value="20">20 dBm</option></select></label>
 <label>CRSF-Baudrate<select name="baud"><option>115200</option><option>400000</option><option>416666</option><option>420000</option><option>921600</option></select></label>
@@ -820,7 +834,7 @@ button{margin-top:12px;font-size:16px;padding:8px 14px;border:0;border-radius:6p
 const $=id=>document.getElementById(id);
 function row(a,b){return '<tr><th>'+a+'</th><td>'+b+'</td></tr>'}
 async function load(){try{const s=await (await fetch('/api/stats')).json();
-$('ver').textContent='v'+s.ver;$('nm').textContent=s.name||'ESP-NOW-CRSF-Link';$('role').innerHTML=s.role;document.title=(s.name||'ESP-NOW-CRSF-Link')+' ('+s.mac.slice(-5)+')';$('me').textContent=s.board+' · '+s.mac+' · Kennung '+s.group+' · Kanal '+s.chan+' · '+s.txp+' dBm';
+$('ver').textContent='v'+s.ver;$('nm').textContent=s.name||'ESP-NOW-CRSF-Link';$('role').innerHTML=s.role;document.title=(s.name||'ESP-NOW-CRSF-Link')+' ('+s.mac.slice(-5)+')';$('me').textContent=s.board+' · '+s.mac+(s.uid?' · Bindephrase (UID '+s.uid+')':' · Kennung '+s.group)+' · Kanal '+s.chan+' · '+s.txp+' dBm';
 $('st').innerHTML=s.link?'<span class="ok">Funk-Verbindung da</span>':'<span class="bad">keine Funk-Verbindung</span>';
 $('own').innerHTML=row('Kanal-Frames vom Kabel /s',s.rcUart)+row('Kanal-Frames aus Funk /s',s.rcRadio)+
 row('Frames Kabel → Funk /s',s.uartIn)+row('Frames Funk → Kabel /s',s.uartOut)+row('Gesendete Pakete /s',s.tx)+
@@ -829,7 +843,7 @@ let h='<tr><th>Gegenstelle</th><th>Pakete/s</th><th>verloren</th><th>Aussetzer &
 for(const p of s.peers){h+='<tr><td>'+(p.name?'<b>'+p.name+'</b> ':'')+p.mac.slice(-5)+(p.alive?'':' <span class="bad">weg</span>')+'</td><td>'+p.rx+'</td><td>'+p.lost+' ('+p.lossPct+' %)</td><td>'+p.drop+
 '</td><td>'+p.gapSec+' / '+p.maxGap+' ms</td><td>'+(p.rtt/2000).toFixed(2)+' ms (max '+(p.rttMax/2000).toFixed(2)+')</td><td>'+p.rssi+' dBm</td></tr>'}
 $('peers').innerHTML=s.peers.length?h:'<tr><td>noch keine Gegenstelle empfangen</td></tr>';}catch(e){}}
-async function loadCfg(){const c=await (await fetch('/api/config')).json();const f=$('f');for(const k in c)if(f[k])f[k].value=c[k];}
+async function loadCfg(){const c=await (await fetch('/api/config')).json();const f=$('f');for(const k in c)if(f[k]&&k!=='phrase'&&k!=='phrase_clear')f[k].value=c[k];$('uidnow').textContent=c.uid?'UID '+c.uid+' (Kennung ohne Wirkung)':'keine, Kennung gilt';}
 $('f').onsubmit=async e=>{e.preventDefault();await fetch('/api/config',{method:'POST',body:new URLSearchParams(new FormData($('f')))});alert('Gespeichert, Neustart ...');};
 $('exp').onclick=async()=>{const c=await (await fetch('/api/config')).json();const s=await (await fetch('/api/stats')).json();
 const d={geraet:'ESP-NOW-CRSF-Link',version:s.ver,board:s.board,datum:new Date().toISOString().slice(0,16),config:c};
@@ -866,6 +880,7 @@ static void handleStats() {
     j += "\"ver\":\"" FW_VERSION "\",\"board\":\"" BOARD_NAME "\",\"mac\":\"" + macStr(myMac) + "\"";
     j += ",\"name\":\"" + String(cfg.name) + "\",\"role\":\"" + String(roleText()) + "\"";
     j += ",\"group\":" + String(cfg.group) + ",\"chan\":" + String(cfg.channel) + ",\"txp\":" + String(cfg.txPower);
+    j += ",\"uid\":\"" + uidText() + "\"";   // v0.6.0
     bool link = false;
     for (auto& p : peers) if (p.used && p.lastAnyMs && now - p.lastAnyMs <= LINK_TIMEOUT_MS) link = true;
     j += ",\"link\":" + String(link ? "true" : "false");
@@ -898,13 +913,17 @@ static void handleStats() {
 }
 
 static void handleConfigGet() {
-    String j = "{\"group\":" + String(cfg.group) + ",\"chan\":" + String(cfg.channel) + ",\"txp\":" + String(cfg.txPower) +
+    String j = "{\"uid\":\"" + uidText() + "\",\"group\":" + String(cfg.group) + ",\"chan\":" + String(cfg.channel) + ",\"txp\":" + String(cfg.txPower) +
                ",\"baud\":" + String(cfg.baud) + ",\"rcint\":" + String(cfg.rcInterval) +
                ",\"ledrgb\":" + String(cfg.ledRgb ? 1 : 0) + ",\"wifi\":" + String(cfg.wifiOn ? 1 : 0) + ",\"name\":\"" + String(cfg.name) + "\",\"luanr\":" + String(cfg.luaNr) + "}";
     web.send(200, "application/json", j);
 }
 
 static void handleConfigPost() {
+    if (web.hasArg("phrase") && web.arg("phrase").length()) {   // v0.6.0: Bindephrase -> UID, nur die UID wird gespeichert
+        wmUidFromPhrase(web.arg("phrase").c_str(), cfg.uid); cfg.uidSet = true;
+    }
+    if (web.hasArg("phrase_clear") && web.arg("phrase_clear").toInt()) { memset(cfg.uid, 0, 6); cfg.uidSet = false; }
     if (web.hasArg("group")) cfg.group      = constrain(web.arg("group").toInt(), 1, 255);
     if (web.hasArg("chan"))  cfg.channel    = constrain(web.arg("chan").toInt(), 1, 13);
     if (web.hasArg("txp"))   cfg.txPower    = constrain(web.arg("txp").toInt(), 2, 20);
@@ -1112,6 +1131,7 @@ void setup() {
     if (cfg.wifiOn) wifiApSet(true);
 
     Serial.printf("\nESP-NOW-CRSF-Link v%s (%s), MAC %s\n", FW_VERSION, BOARD_NAME, macStr(myMac).c_str());
+    if (cfg.uidSet) Serial.printf("Bindephrase aktiv (UID %s), Kennung ohne Wirkung\n", uidText().c_str());
     Serial.printf("Kennung %u, Kanal %u, %u dBm, CRSF %lu Baud an RX%d/TX%d\n",
                   cfg.group, cfg.channel, cfg.txPower, (unsigned long)cfg.baud, PIN_CRSF_RX, PIN_CRSF_TX);
 }

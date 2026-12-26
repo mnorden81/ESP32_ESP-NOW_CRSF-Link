@@ -60,7 +60,7 @@ Im Ping meldet sich der Link ab v0.2.0 als „Brücke“, die Module zeigen ihn 
 
 ## Ohne Link: ESP-NOW-Master im Empfänger (Wilhelm Meier)
 
-Wilhelm Meier (wimalopaan) hat einen **ESP-NOW-Master direkt in den ELRS-Empfänger** eingebaut ([github.com/wimalopaan/ExpressLRS](https://github.com/wimalopaan/ExpressLRS), Zweig `wmextensions`, Build-Schalter `-DWMESPNOW`, Protokoll v5). Der ESP32 im Empfänger funkt dann selbst und fragt bis zu 4 Module alle 10 ms ab. Für diesen Fall braucht man **keinen CRSF-Link am Empfänger** mehr: Die Module melden sich direkt beim Master an.
+Wilhelm Meier (wimalopaan) hat einen **ESP-NOW-Master direkt in den ELRS-Empfänger** eingebaut ([github.com/wimalopaan/ExpressLRS](https://github.com/wimalopaan/ExpressLRS), Zweig `wmextensions`, Build-Schalter `-DWMESPNOW`, Protokoll v5, seit 25.12.2026 v6). Der ESP32 im Empfänger funkt dann selbst und fragt bis zu 4 Module (v6: 3, der vierte Platz ist für seine PC-Bridge) alle 10 ms ab. Für diesen Fall braucht man **keinen CRSF-Link am Empfänger** mehr: Die Module melden sich direkt beim Master an.
 
 ```
 Sender (ELRS 4) ~~ ELRS ~~> Empfänger mit WM-Master ~~ ESP-NOW ~~> Modul (Platz 1-4)
@@ -68,17 +68,17 @@ Sender (ELRS 4) ~~ ELRS ~~> Empfänger mit WM-Master ~~ ESP-NOW ~~> Modul (Platz
 
 | Modul | ab Version | Einstellung |
 |---|---|---|
-| RC-Multiswitch C3/S3, Multiswitch Basis/TXRX | v5.19 | RC-System „CRSF aus WM-Master (ESP-NOW v5)“ |
-| RC-CRSF-Router-ESP32-S3 | v0.5.2 | Eingang „Funk (WM-Master)“ |
-| ESP32-Sound-Mini-S3 (S3 und C3) | v0.30 | Betrieb „Funk (WM-Master)“ |
-| ESP32-Sound-Basis_Ziege-One | v7.48 | RC-System „CRSF aus WM-Master (ESP-NOW v5)“ |
-| RC-Multiswitch-Sound-ESP32-S3 (auch RC-Sound-SD) | v1.34 | RC-System „CRSF aus WM-Master (ESP-NOW v5)“ |
+| RC-Multiswitch C3/S3, Multiswitch Basis/TXRX | v5.19 (v6 ab v5.20) | RC-System „CRSF aus WM-Master (ESP-NOW v5/v6)“ |
+| RC-CRSF-Router-ESP32-S3 | v0.5.2 (v6 ab v0.5.3) | Eingang „Funk (WM-Master)“ |
+| ESP32-Sound-Mini-S3 (S3 und C3) | v0.30 (v6 ab v0.31) | Betrieb „Funk (WM-Master)“ |
+| ESP32-Sound-Basis_Ziege-One | v7.48 (v6 ab v7.49) | RC-System „CRSF aus WM-Master (ESP-NOW v5/v6)“ |
+| RC-Multiswitch-Sound-ESP32-S3 (auch RC-Sound-SD) | v1.34 (v6 ab v1.35) | RC-System „CRSF aus WM-Master (ESP-NOW v5/v6)“ |
 
 In jedem Modul die **ELRS-Bindephrase** eintragen (dieselbe wie bei Sender und Empfänger), den WLAN-Kanal des Masters sucht das Modul selbst. Kanäle, Lua-Menü und TBS Agent laufen dann ohne Kabel. Gerade die Platinen vom RC-Modellbauer (Multiswitch Basis/TXRX, Sound-Basis) bekommen so neben dem WebUI auch die Bedienung am Sender.
 
 **Wann trotzdem der Link?**
 - Der Empfänger läuft mit normaler ELRS-Firmware, oder der Sender noch mit ELRS 3 (Wilhelms Fork ist ELRS 4).
-- Mehr als 4 Module, oder Module mit älterer Firmware, der G030-Multiswitch oder fremde CRSF-Geräte am Kabel.
+- Mehr als 4 Module (bei v6 mehr als 3), oder Module mit älterer Firmware, der G030-Multiswitch oder fremde CRSF-Geräte am Kabel.
 - Größerer Abstand: Kleine Empfänger haben oft eine schwache WLAN-Antenne (Test 24.12.2026 mit HelloRadio HR8E: −49 dBm bei 20 cm, nur −81 dBm bei 1,5 m). Der Link hat dagegen eine eigene Antenne und sendet mit bis zu 20 dBm.
 
 Beide Wege lassen sich nicht im selben Modul mischen: Ein Modul ist entweder Teilnehmer an unserem Funk (Kennung + Kanal) oder am WM-Master (Bindephrase).

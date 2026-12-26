@@ -34,7 +34,7 @@ Rund zwei Minuten Überblick über das ganze CRSF-Ökosystem: CRSF-Router, Multi
 - **Bündel (seit v0.5.0):** Mehrere CRSF-Frames (Kanäle, Telemetrie, Lua) fahren in einem Funkpaket. Das spart Funkzeit und stört den ELRS-Empfänger daneben weniger. Ältere Gegenstellen bekommen weiter ein Paket je Frame.
 - **ELRS-Link-Status (seit v0.5.0):** Der Link am Empfänger liest die Link-Statistik des Empfängers und schickt mit, ob der ELRS-Link steht. Ist er weg, gibt der Link (oder das Modul mit eingebautem Funk) am Modul keine Kanäle mehr aus, das Modul geht sofort in seinen Failsafe. Ohne Link-Statistik (anderer Empfänger) bleibt alles wie bisher.
 - **Selbstheilung (seit v0.5.0):** Kommt vom Funkchip keine Sende-Quittung mehr oder schlägt das Senden dauernd fehl, startet der Link ESP-NOW neu. Die WebUI zählt die Neustarts.
-- **Netz:** alle Links und Module mit derselben Fahrzeug-Kennung und demselben Funkkanal gehören zusammen (bis 8 Gegenstellen).
+- **Netz:** alle Links und Module mit derselben Fahrzeug-Kennung und demselben Funkkanal gehören zusammen (bis 8 Gegenstellen). Ab v0.6.0 optional statt der Kennung eine **Bindephrase** (zum Beispiel dieselbe wie bei ELRS, 6-Byte-UID wie ELRS): dann auf allen Teilen dieselbe Phrase eintragen.
 - **Failsafe:** kommt nichts mehr aus dem Funk, schreibt der Link nichts aufs Kabel. Das Modul geht in seinen eigenen Failsafe wie bei abgezogenem Kabel.
 - **Messwerte** je Gegenstelle: Pakete/s, Verlust, Aussetzer > 200 ms, längste Lücke, Laufzeit, RSSI. In der WebUI und im seriellen Monitor (115200).
 - Läuft auf ESP32-S3-Zero, ESP32-C3 und klassischem ESP32, auch gemischt.
@@ -60,7 +60,7 @@ Im Ping meldet sich der Link ab v0.2.0 als „Brücke“, die Module zeigen ihn 
 
 ## Ohne Link: ESP-NOW-Master im Empfänger (Wilhelm Meier)
 
-Wilhelm Meier (wimalopaan) hat einen **ESP-NOW-Master direkt in den ELRS-Empfänger** eingebaut ([github.com/wimalopaan/ExpressLRS](https://github.com/wimalopaan/ExpressLRS), Zweig `wmextensions`, Build-Schalter `-DWMESPNOW`, Protokoll v5). Der ESP32 im Empfänger funkt dann selbst und fragt bis zu 4 Module alle 10 ms ab. Für diesen Fall braucht man **keinen CRSF-Link am Empfänger** mehr: Die Module melden sich direkt beim Master an.
+Wilhelm Meier (wimalopaan) hat einen **ESP-NOW-Master direkt in den ELRS-Empfänger** eingebaut ([github.com/wimalopaan/ExpressLRS](https://github.com/wimalopaan/ExpressLRS), Zweig `wmextensions`, Build-Schalter `-DWMESPNOW`, Protokoll v5, seit 25.12.2026 v6). Der ESP32 im Empfänger funkt dann selbst und fragt bis zu 4 Module (v6: 3, der vierte Platz ist für seine PC-Bridge) alle 10 ms ab. Für diesen Fall braucht man **keinen CRSF-Link am Empfänger** mehr: Die Module melden sich direkt beim Master an.
 
 ```
 Sender (ELRS 4) ~~ ELRS ~~> Empfänger mit WM-Master ~~ ESP-NOW ~~> Modul (Platz 1-4)
@@ -68,17 +68,17 @@ Sender (ELRS 4) ~~ ELRS ~~> Empfänger mit WM-Master ~~ ESP-NOW ~~> Modul (Platz
 
 | Modul | ab Version | Einstellung |
 |---|---|---|
-| RC-Multiswitch C3/S3, Multiswitch Basis/TXRX | v5.19 | RC-System „CRSF aus WM-Master (ESP-NOW v5)“ |
-| RC-CRSF-Router-ESP32-S3 | v0.5.2 | Eingang „Funk (WM-Master)“ |
-| ESP32-Sound-Mini-S3 (S3 und C3) | v0.30 | Betrieb „Funk (WM-Master)“ |
-| ESP32-Sound-Basis_Ziege-One | v7.48 | RC-System „CRSF aus WM-Master (ESP-NOW v5)“ |
-| RC-Multiswitch-Sound-ESP32-S3 (auch RC-Sound-SD) | v1.34 | RC-System „CRSF aus WM-Master (ESP-NOW v5)“ |
+| RC-Multiswitch C3/S3, Multiswitch Basis/TXRX | v5.19 (v6 ab v5.20) | RC-System „CRSF aus WM-Master (ESP-NOW v5/v6)“ |
+| RC-CRSF-Router-ESP32-S3 | v0.5.2 (v6 ab v0.5.3) | Eingang „Funk (WM-Master)“ |
+| ESP32-Sound-Mini-S3 (S3 und C3) | v0.30 (v6 ab v0.31) | Betrieb „Funk (WM-Master)“ |
+| ESP32-Sound-Basis_Ziege-One | v7.48 (v6 ab v7.49) | RC-System „CRSF aus WM-Master (ESP-NOW v5/v6)“ |
+| RC-Multiswitch-Sound-ESP32-S3 (auch RC-Sound-SD) | v1.34 (v6 ab v1.35) | RC-System „CRSF aus WM-Master (ESP-NOW v5/v6)“ |
 
 In jedem Modul die **ELRS-Bindephrase** eintragen (dieselbe wie bei Sender und Empfänger), den WLAN-Kanal des Masters sucht das Modul selbst. Kanäle, Lua-Menü und TBS Agent laufen dann ohne Kabel. Gerade die Platinen vom RC-Modellbauer (Multiswitch Basis/TXRX, Sound-Basis) bekommen so neben dem WebUI auch die Bedienung am Sender.
 
 **Wann trotzdem der Link?**
 - Der Empfänger läuft mit normaler ELRS-Firmware, oder der Sender noch mit ELRS 3 (Wilhelms Fork ist ELRS 4).
-- Mehr als 4 Module, oder Module mit älterer Firmware, der G030-Multiswitch oder fremde CRSF-Geräte am Kabel.
+- Mehr als 4 Module (bei v6 mehr als 3), oder Module mit älterer Firmware, der G030-Multiswitch oder fremde CRSF-Geräte am Kabel.
 - Größerer Abstand: Kleine Empfänger haben oft eine schwache WLAN-Antenne (Test 24.12.2026 mit HelloRadio HR8E: −49 dBm bei 20 cm, nur −81 dBm bei 1,5 m). Der Link hat dagegen eine eigene Antenne und sendet mit bis zu 20 dBm.
 
 Beide Wege lassen sich nicht im selben Modul mischen: Ein Modul ist entweder Teilnehmer an unserem Funk (Kennung + Kanal) oder am WM-Master (Bindephrase).
@@ -159,7 +159,7 @@ Kennung und Funkkanal lassen sich nur in der WebUI ändern: ein Link hinter der 
 
 - Die Laufzeit misst nur den Funkweg, nicht das Kabel davor und danach.
 - Bei 500 Hz belegt der Funk viel Sendezeit. „Kanäle höchstens alle 4 ms“ begrenzt das.
-- Keine Verschlüsselung, nur die Fahrzeug-Kennung trennt Fahrzeuge.
+- Keine Verschlüsselung, nur die Fahrzeug-Kennung bzw. die UID aus der Bindephrase (ab v0.6.0) trennt Fahrzeuge.
 - ESP-NOW und ELRS nutzen beide 2,4 GHz. Den Link nicht direkt an die Empfängerantenne legen.
 
 ## Ordner

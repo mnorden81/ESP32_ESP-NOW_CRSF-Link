@@ -71,6 +71,38 @@ struct FunkElrsState {
         return FUNK_FL_ELRS_KNOWN | (ok ? FUNK_FL_ELRS_OK : 0);
     }
 };
+// ── Paketkopf (seit 1.12.0 auch mit Bindephrase) ───────────────────────
+// Version 1:  'P','F',1, Kennung, Art, Folgenummer[2]            (7 Byte)
+// Version 2:  'P','F',2, Kennung, Art, Folgenummer[2], UID[6]    (13 Byte)
+// Version 2 gilt, sobald eine Bindephrase eingetragen ist: Dann zaehlt nur
+// die 6-Byte-UID (MD5 der Phrase wie bei ELRS, wmUidFromPhrase()), die
+// Kennung steht nur noch zur Anzeige drin. Ohne Phrase bleibt alles wie
+// bisher (Version 1, Kennung). Beide Seiten muessen also gleich
+// eingestellt sein: Phrase mit Phrase, Kennung mit Kennung.
+static constexpr uint8_t FUNK_HDR_V1 = 7;
+static constexpr uint8_t FUNK_HDR_V2 = 13;
+static constexpr uint8_t FUNK_HDR_MAX = FUNK_HDR_V2;
+
+// Kopf schreiben; uid = nullptr fuer Version 1. Ergebnis = Kopflaenge.
+inline uint8_t funkWriteHdr(uint8_t* p, const uint8_t* uid, uint8_t group, uint8_t type, uint16_t seq) {
+    p[0] = 'P'; p[1] = 'F'; p[2] = uid ? 2 : 1;
+    p[3] = group; p[4] = type;
+    p[5] = (uint8_t)seq; p[6] = (uint8_t)(seq >> 8);
+    if (!uid) return FUNK_HDR_V1;
+    for (int i = 0; i < 6; i++) p[7 + i] = uid[i];
+    return FUNK_HDR_V2;
+}
+
+// Kopf pruefen: gehoert das Paket zu unserem Netz? uid = nullptr heisst
+// "keine Phrase, Kennung gilt". Ergebnis = Kopflaenge, 0 = fremd/kaputt.
+inline uint8_t funkCheckHdr(const uint8_t* d, int len, uint8_t group, const uint8_t* uid) {
+    if (len < FUNK_HDR_V1 || d[0] != 'P' || d[1] != 'F') return 0;
+    if (!uid) return (d[2] == 1 && d[3] == group) ? FUNK_HDR_V1 : 0;
+    if (d[2] != 2 || len < FUNK_HDR_V2) return 0;
+    for (int i = 0; i < 6; i++) if (d[7 + i] != uid[i]) return 0;
+    return FUNK_HDR_V2;
+}
+
 // Text fuer Web/Lua: 0 = unbekannt, 1 = ok, 2 = weg
 inline uint8_t funkElrsCode(uint8_t flags) {
     if (!(flags & FUNK_FL_ELRS_KNOWN)) return 0;

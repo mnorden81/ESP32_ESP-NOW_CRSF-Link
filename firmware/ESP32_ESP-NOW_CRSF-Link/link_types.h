@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 // Empfangene Pakete gehen aus dem WLAN-Task ueber eine Queue in loop()
-struct RxItem { uint8_t mac[6]; uint8_t len; uint8_t data[250]; };   // Buendel bis 7 + 200 Byte
+struct RxItem { uint8_t mac[6]; uint8_t len; uint8_t data[250]; };   // Buendel bis 13 + 200 Byte (v0.6.0)
 
 // Statistik je Gegenstelle
 struct Peer {

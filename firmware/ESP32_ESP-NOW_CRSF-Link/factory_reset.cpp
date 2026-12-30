@@ -1,5 +1,6 @@
 // factory_reset.cpp - RC_Common, siehe factory_reset.h
 #include "factory_reset.h"
+#include "rc_restart.h"
 
 // ── BOOT-Taste ─────────────────────────────────────────────────────────
 uint8_t FactoryButton::update(bool down, unsigned long nowMs) {
@@ -281,7 +282,7 @@ void rcFactoryLoop() {
     else doUndo();
     fWhat = 0;
     delay(100);
-    ESP.restart();
+    rcRestartNow(false);   // v0.6.1 (RC_Common 1.15.0): WLAN bleibt an, NICHT speichern
 }
 
 // ── Web ────────────────────────────────────────────────────────────────

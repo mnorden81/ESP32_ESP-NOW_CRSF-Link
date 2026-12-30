@@ -61,10 +61,11 @@
 #include "funk_bundle.h"   // v0.5.0: Buendel + ELRS-Link-Status (Kopie aus RC_Common 1.12.0, Paketkopf v2)
 #include "funk_wm.h"       // v0.6.0: nur wmUidFromPhrase() (MD5 wie ELRS), Kopie aus RC_Common 1.12.0
 #include "wifi_ap.h"       // v0.5.1: DHCP ohne Router, Seite mit Zeitlimit (Kopie aus RC_Common 1.10.2)
+#include "rc_restart.h"    // v0.6.1: einheitlicher Neustart (Kopie aus RC_Common 1.15.0)
 
-#define FW_VERSION "0.6.0"
+#define FW_VERSION "0.6.1"
 // Parameter-Version im DEVICE_INFO: aendert sich mit jeder Firmware
-static const uint8_t FW_PARAM_VERSION = 60;
+static const uint8_t FW_PARAM_VERSION = 61;
 
 // ── Pins je Chip ──────────────────────────────────────────────────────
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -363,11 +364,20 @@ static uint8_t elrsLinkCode() {
 // und gibt sie nicht weiter. Pings an alle gehen weiter wie bisher, die
 // eigene Antwort kommt zeitversetzt dazu.
 static bool wifiApOn = false;
+static bool restartApActive() { return wifiApOn; }
 static char apName[32];
 static int8_t wifiRequest = -1;          // aus dem Lua: WLAN an/aus, ausgefuehrt in loop()
 static CRSF crsf;
-static constexpr uint8_t FACTORY_FI = 20;   // v0.4.0: Ordner "Werkseinstellung" (20-23)
-static constexpr uint8_t LUA_COUNT = 23;
+static constexpr uint8_t FACTORY_FI = 20;
+// v0.6.1: einheitlicher Neustart (rc_restart.h, Kopie aus RC_Common 1.15.0):
+// speichern, 500 ms nach der Antwort neu starten; war der WLAN-AP an, ist er
+// danach sofort wieder an. Lua-Feld "Neustart" wie in allen Modulen.
+static void restartSave() { saveSettings(); }
+static const RcRestartConfig RESTART_CFG = {restartSave, nullptr, restartApActive};
+static uint8_t luaGetRestart(uint8_t)            { return rcRestartPending() ? 1 : 0; }
+static void    luaSetRestart(uint8_t, uint8_t v) { if (v) rcRestartRequest(); }   // v0.4.0: Ordner "Werkseinstellung" (20-23)
+static constexpr uint8_t RESTART_FI = 24;   // v0.6.1: Neustart (Hauptmenue)
+static constexpr uint8_t LUA_COUNT = 24;
 static LuaItem luaItems[LUA_COUNT + 1];
 static LuaMenu luaMenu(luaItems, LUA_COUNT + 1);
 static bool luaReplyRadio = false;       // Antwort ueber Funk statt Kabel
@@ -498,7 +508,9 @@ static void buildLuaMenu() {
     m.info(19, 17, "Lua-Nr (WebUI)", "")->view = luaViewNr;
     // v0.4.0: Werkseinstellung, gleich wie in den Modulen
     factoryLuaAdd(m, FACTORY_FI);
-    static_assert(FACTORY_FI + 3 == LUA_COUNT, "Lua-Feldnummern nicht lueckenlos");
+    // v0.6.1: Neustart (wie in allen Modulen), wirkt 500 ms nach der Antwort
+    m.select(RESTART_FI, 0, "Neustart", "Nein;Jetzt", luaGetRestart, luaSetRestart);
+    static_assert(FACTORY_FI + 4 == RESTART_FI && RESTART_FI == LUA_COUNT, "Lua-Feldnummern nicht lueckenlos");
 }
 
 // Erweitertes Frame (Typ >= 0x28: [Sync][Len][Typ][Ziel][Absender]...).
@@ -820,6 +832,8 @@ button{margin-top:12px;font-size:16px;padding:8px 14px;border:0;border-radius:6p
 <div class="card"><b>Einstellungen sichern</b> <small>(Datei auf dem Handy/PC)</small><br>
 <button type="button" id="exp">Exportieren</button> <button type="button" id="impb">Importieren</button><input type="file" id="imp" accept=".json,application/json" style="display:none">
 <div><small id="impst"></small></div></div>
+<div class="card"><b>Neustart</b> <small>(ein eingeschaltetes WLAN ist danach sofort wieder an)</small><br>
+<button type="button" id="rst">Link neu starten</button> <small id="rstst"></small></div>
 <div class="card"><b>Werkseinstellung</b> <small>(Name, Kennung, Kanal, Leistung, Baudrate, Kan&auml;le, LED, WLAN, Lua-Nr)</small>
 <div id="rc-factory"><button type="button" data-f="open" style="background:#c62828">Zur&uuml;cksetzen &hellip;</button>
 <div data-f="dlg" style="display:none;margin-top:8px"><b>Alles auf Werkseinstellung zur&uuml;cksetzen?</b><br><small>Vorher legt der Link eine R&uuml;ckhol-Kopie der Einstellungen an. Danach startet er neu, die Funkstrecke ist kurz weg. Die Gegenstelle muss wieder dieselbe Kennung und denselben Kanal haben.</small><br>
@@ -844,7 +858,12 @@ for(const p of s.peers){h+='<tr><td>'+(p.name?'<b>'+p.name+'</b> ':'')+p.mac.sli
 '</td><td>'+p.gapSec+' / '+p.maxGap+' ms</td><td>'+(p.rtt/2000).toFixed(2)+' ms (max '+(p.rttMax/2000).toFixed(2)+')</td><td>'+p.rssi+' dBm</td></tr>'}
 $('peers').innerHTML=s.peers.length?h:'<tr><td>noch keine Gegenstelle empfangen</td></tr>';}catch(e){}}
 async function loadCfg(){const c=await (await fetch('/api/config')).json();const f=$('f');for(const k in c)if(f[k]&&k!=='phrase'&&k!=='phrase_clear')f[k].value=c[k];$('uidnow').textContent=c.uid?'UID '+c.uid+' (Kennung ohne Wirkung)':'keine, Kennung gilt';}
-$('f').onsubmit=async e=>{e.preventDefault();await fetch('/api/config',{method:'POST',body:new URLSearchParams(new FormData($('f')))});alert('Gespeichert, Neustart ...');};
+// v0.6.1: nach Neustart warten, bis der Link wieder antwortet, dann neu laden
+function waitBack(st){const t0=Date.now();const p=()=>{const c=new AbortController();setTimeout(()=>c.abort(),1500);
+fetch('/api/stats',{cache:'no-store',signal:c.signal}).then(r=>{if(r.ok)location.reload();else throw 0;}).catch(()=>{
+if(Date.now()-t0<45000){st('Neustart ... '+Math.round((Date.now()-t0)/1000)+' s');setTimeout(p,1000);}else st('Keine Antwort. Mit dem WLAN des Links neu verbinden und die Seite neu laden.');});};setTimeout(p,2500);}
+$('f').onsubmit=async e=>{e.preventDefault();await fetch('/api/config',{method:'POST',body:new URLSearchParams(new FormData($('f')))});const s=t=>$('rstst').textContent=t;s('Gespeichert, Neustart ...');$('rst').scrollIntoView();waitBack(s);};
+$('rst').onclick=async()=>{const s=t=>$('rstst').textContent=t;s('Neustart ...');try{await fetch('/api/restart',{method:'POST'});}catch(e){}waitBack(s);};
 $('exp').onclick=async()=>{const c=await (await fetch('/api/config')).json();const s=await (await fetch('/api/stats')).json();
 const d={geraet:'ESP-NOW-CRSF-Link',version:s.ver,board:s.board,datum:new Date().toISOString().slice(0,16),config:c};
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));
@@ -860,7 +879,7 @@ const fd=new FormData();fd.append('file',fl,fl.name);const x=new XMLHttpRequest(
 x.upload.onprogress=e=>{if(e.lengthComputable)st('Hochladen ... '+Math.round(e.loaded/e.total*100)+' %');};
 x.onload=()=>{let d=null;try{d=JSON.parse(x.responseText)}catch(e){}
 const m={update_begin:'Update konnte nicht starten',bad_file:'keine Firmware-Datei (die _ota.bin nehmen, nicht _komplett.bin)',flash_write:'Schreiben fehlgeschlagen',aborted:'Upload abgebrochen',update_end:'Datei unvollst\u00e4ndig oder f\u00fcr einen anderen Chip'};
-st(d&&d.ok?'Update erfolgreich, Link startet neu ...':'Fehler: '+(d?(m[d.error]||d.error):'keine Antwort'));};
+st(d&&d.ok?'Update erfolgreich, Link startet neu ...':'Fehler: '+(d?(m[d.error]||d.error):'keine Antwort'));if(d&&d.ok)waitBack(st);};
 x.onerror=()=>st('Verbindung unterbrochen. Update war vielleicht trotzdem erfolgreich, neu verbinden und Version pr\u00fcfen.');x.send(fd);};
 (function(){const c=$('rc-factory'),q=n=>c.querySelector('[data-f='+n+']'),st=t=>q('st').textContent=t;let ap='';
 async function fl(){try{const d=await (await fetch('/api/factory')).json();ap=d.ap||'';q('undo').disabled=!d.undo;}catch(e){}}
@@ -944,8 +963,7 @@ static void handleConfigPost() {
     }
     saveSettings();
     web.send(200, "text/plain", "ok");
-    delay(300);
-    ESP.restart();
+    rcRestartRequest();   // v0.6.1: 500 ms spaeter aus loop(), WLAN bleibt an
 }
 
 // ── Firmware-Update per WLAN (v0.3.0, wie RC_Common web_common) ───────
@@ -986,8 +1004,8 @@ static void otaDone() {
     }
     web.send(200, "application/json", "{\"ok\":true,\"size\":" + String(otaBytes) + "}");
     web.client().flush();
-    delay(500);
-    ESP.restart();
+    delay(400);
+    rcRestartNow();   // v0.6.1: RC_Common 1.15.0, WLAN bleibt an
 }
 
 static void wifiApSet(bool on) {
@@ -1126,9 +1144,11 @@ void setup() {
     snprintf(factoryAp, sizeof(factoryAp), "CRSF-Link-%02X%02X", myMac[4], myMac[5]);
     rcFactoryBegin(FACTORY_CFG);
     rcFactoryRegister(web);
+    rcRestartBegin(RESTART_CFG);   // v0.6.1: liest den WLAN-Merker vom letzten Neustart
+    web.on("/api/restart", HTTP_POST, [] { web.send(200, "application/json", "{\"ok\":true}"); rcRestartRequest(); });
     crsf.setOut(luaOut);
     buildLuaMenu();
-    if (cfg.wifiOn) wifiApSet(true);
+    if (cfg.wifiOn || rcRestartKeepAp()) wifiApSet(true);   // v0.6.1: nach gewolltem Neustart mit WLAN an wieder an
 
     Serial.printf("\nESP-NOW-CRSF-Link v%s (%s), MAC %s\n", FW_VERSION, BOARD_NAME, macStr(myMac).c_str());
     if (cfg.uidSet) Serial.printf("Bindephrase aktiv (UID %s), Kennung ohne Wirkung\n", uidText().c_str());
@@ -1155,6 +1175,7 @@ void loop() {
     if (ev == FBTN_EV_WIFI) wifiApSet(!wifiApOn);
     else if (ev == FBTN_EV_RESET) { Serial.println("BOOT-Taste: Werkseinstellung"); rcFactoryRequest(RC_FACTORY_RESET); }
     rcFactoryLoop();   // Werkseinstellung/Rueckholen, startet danach neu
+    rcRestartLoop();   // v0.6.1: Neustart aus Web/Lua, 500 ms nach der Antwort
 
     luaPoll();
     if (wifiRequest >= 0) { wifiApSet(wifiRequest == 1); wifiRequest = -1; }

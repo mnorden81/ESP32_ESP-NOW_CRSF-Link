@@ -2,6 +2,12 @@
 
 Bis v0.1.9 „Funk-Brücke“, Prüfstand im Repo RC-CRSF-Router-ESP32-S3 (`pruefstand/Funk_Bruecke/`). Neueste Version oben.
 
+## v0.6.1
+- **Neustart einheitlich mit allen Modulen (rc_restart.h, Kopie aus RC_Common 1.15.0).** Neue Taste „Link neu starten“ in der WebUI und neues Lua-Feld „Neustart“ (Nein/Jetzt, ID 24). Speichern startet wie bisher neu, jetzt 0,5 s nach der Antwort über denselben Ablauf; Firmware-Update und Werkseinstellung ebenso.
+- **WLAN bleibt nach einem Neustart an.** War das WLAN vor dem Neustart an (auch nur per BOOT-Taste oder Lua „WLAN jetzt“), ist es danach sofort wieder an. Vorher war es nach dem Speichern oder einem Update aus, wenn „WLAN beim Start“ auf aus stand. Nach Strom aus gilt wie bisher „WLAN beim Start“.
+- Die Seite wartet nach Speichern, Neustart oder Update, bis der Link wieder antwortet, und lädt dann neu (vorher Meldung „Gespeichert, Neustart ...“ ohne Neuladen).
+- Noch nicht auf Hardware getestet.
+
 ## v0.6.0
 - **Optional Bindephrase statt Fahrzeug-Kennung (RC_Common 1.12.0):** In der WebUI kann eine Bindephrase eingetragen werden, zum Beispiel dieselbe wie bei ELRS. Der Link rechnet daraus die 6-Byte-UID (MD5 wie ELRS) und sendet Paketkopf Version 2; er spricht dann nur mit Teilen mit derselben Phrase. „Bindephrase löschen“ schaltet zurück auf die Kennung. Ohne Phrase bleibt alles wie bisher.
 - Module brauchen dafür RC-Multiswitch v5.20, MS-Sound v1.35, Sound Mini v0.31, Sound-Basis v7.49 oder Router S3 v0.5.3. Alle Teile eines Fahrzeugs gleich einstellen (Phrase mit Phrase, Kennung mit Kennung).

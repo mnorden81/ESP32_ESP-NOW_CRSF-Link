@@ -30,6 +30,7 @@ PST.register('mock_link', function (variant, ctx) {
   function handle(m, path, q, b) {
     var fr = factory.handle(m, path, q); if (fr) return fr;
     if (path === '/api/stats') return PST.json(stats());
+    if (path === '/api/restart') { setTimeout(PST.reboot, 300); return PST.json({ ok: true }); }   // v0.6.1
     if (path === '/api/config' && m === 'POST') {
       // Formular (URLSearchParams) wie handleConfigPost(), danach Neustart
       var d = PST.parseBody(b);
@@ -47,10 +48,12 @@ PST.register('mock_link', function (variant, ctx) {
   var lua = {
     get: {
       luaGetPwr: function () { return idx(PWR, C.txp); }, luaGetRate: function () { return idx(RATE, C.rcint); },
+      luaGetRestart: function () { return 0; },   // v0.6.1
       luaGetWifiNow: function () { return wifiNow ? 1 : 0; }, luaGetWifiPerm: function () { return C.wifi ? 1 : 0; },
       luaGetLed: function () { return C.ledrgb ? 0 : 1; }
     },
     set: {
+      luaSetRestart: function (a, v) { if (v) setTimeout(PST.reboot, 500); },   // v0.6.1
       luaSetPwr: function (a, v) { C.txp = PWR[v]; boot.txp = C.txp; }, luaSetRate: function (a, v) { C.rcint = RATE[v]; boot.rcint = C.rcint; },
       luaSetWifiNow: function (a, v) { wifiNow = !!v; }, luaSetWifiPerm: function (a, v) { C.wifi = v ? 1 : 0; },
       luaSetLed: function (a, v) { C.ledrgb = v ? 0 : 1; }
